@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "template": "LCHE",
+  "norm": "ABNT NBR 8800:2024, Versão Corrigida 2025",
+  "primary": "W 250 x 28.4",
+  "secondary": "W 310 x 117.0",
+  "donor": null,
+  "diameter": "3/4",
+  "parameters": {
+    "width": 200,
+    "thickness": 6.3,
+    "rows": 2,
+    "pitch": 75,
+    "gage": 120,
+    "weld": 5
+  },
+  "loadOffset": 0,
+  "loads": [
+    {
+      "name": "Exemplo geométrico § 4.3",
+      "factored": true,
+      "N": 9.3,
+      "Vy": 0,
+      "Vz": -79,
+      "Mt": 0,
+      "My": 0,
+      "Mz": 0
+    }
+  ]
+}

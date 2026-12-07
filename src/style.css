@@ -9,3 +9,6 @@
 .state.nao-executada{color:var(--sub)}
 @media(max-width:580px){.top,.title{align-items:start;flex-direction:column}.actions{flex-wrap:wrap}.norm{width:100%}.viewport{height:310px}.view-tools button{font-size:.72rem;padding:.25rem .4rem}}
 @media print{body{background:white}.top,.title,.model-card,.diagnostics,.library,.actions,.details>.card-heading,.tabs,.panel>button,.panel>.muted,footer{display:none}.workspace{display:block}.details{border:0;box-shadow:none}.panel,main{padding:0}.print-references{display:block}th,td{border:1px solid #bbb}thead{display:table-header-group}tr{break-inside:avoid}}
+.family-option{display:grid;gap:.25rem;align-content:start;text-align:left;background:#f4f6fb;padding:.65rem;font-size:.82rem}
+.family-option strong{color:#283b78}.family-option small{color:var(--sub)}
+.norm strong{white-space:normal}

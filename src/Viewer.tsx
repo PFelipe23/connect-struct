@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {beamLayout, bolts} from './model.ts';
+import {beamLayout, bolts, columnSegment} from './model.ts';
 import type {Profile,Project} from './model.ts';
 
 export const components = ['viga','pilar','chapa','parafusos','soldas'] as const;
@@ -27,7 +27,7 @@ function build(p:Project,b:Profile,c:Profile) {
     return m;
   };
   const box=(id:Part,x:number,y:number,z:number,dx:number,dy:number,dz:number)=>add(id,new T.BoxGeometry(dx,dy,dz),x,y,z);
-  const height=Math.max(c.d_mm, b.d_mm)+270;
+  const {length:height}=columnSegment(p,b,c);
   const beamLength=Math.max(p.width+110,380);
   box('pilar',-c.tf_mm/2,0,0,c.tf_mm,height,c.bf_mm);
   box('pilar',-c.d_mm+c.tf_mm/2,0,0,c.tf_mm,height,c.bf_mm);
@@ -81,6 +81,30 @@ function dispose(group:T.Object3D) {
 }
 
 type Scene = {scene:T.Scene; group?:T.Group; camera:T.PerspectiveCamera; controls:OrbitControls; renderer:T.WebGLRenderer};
+
+function frameAssembly(e:Scene, reset=false) {
+  if(!e.group) return;
+  const bounds=new T.Box3().setFromObject(e.group);
+  const center=bounds.getCenter(new T.Vector3());
+  const offset=reset?new T.Vector3(614,365,-650):e.camera.position.clone().sub(e.controls.target);
+  let distance=offset.length();
+  const direction=offset.normalize();
+  const right=new T.Vector3().crossVectors(e.camera.up,direction).normalize();
+  const up=new T.Vector3().crossVectors(direction,right);
+  const tanY=Math.tan(T.MathUtils.degToRad(e.camera.fov)/2);
+  // Cada canto precisa caber nos dois eixos da projeção, considerando sua profundidade.
+  for(const x of [bounds.min.x,bounds.max.x]) for(const y of [bounds.min.y,bounds.max.y]) for(const z of [bounds.min.z,bounds.max.z]){
+    const corner=new T.Vector3(x,y,z).sub(center);
+    const required=Math.max(Math.abs(corner.dot(right))/(tanY*e.camera.aspect),Math.abs(corner.dot(up))/tanY);
+    distance=Math.max(distance,corner.dot(direction)+required*1.1);
+  }
+  e.controls.maxDistance=Math.max(2400,distance);
+  e.controls.target.copy(center);
+  e.camera.position.copy(center).addScaledVector(direction,distance);
+  e.controls.update();
+  e.renderer.render(e.scene,e.camera);
+}
+
 export function Viewer({project,beam,column,selected,onSelect,valid}:{
     project:Project;beam:Profile;column:Profile;selected:Part;onSelect:(p:Part)=>void;valid:boolean
 }) {
@@ -114,12 +138,15 @@ export function Viewer({project,beam,column,selected,onSelect,valid}:{
     renderer.domElement.setAttribute('aria-label','Montagem 3D da ligação. Use também os botões de peças para selecionar.');
     const state:Scene={scene,camera,controls,renderer}; engine.current=state;
     const render=()=>renderer.render(scene,camera);
-    const resize=new ResizeObserver(()=>{
+    const resizeViewport=()=>{
       const {clientWidth,clientHeight}=host;
       if(!clientWidth || !clientHeight)return;
       camera.aspect=clientWidth/clientHeight;camera.updateProjectionMatrix();
-      renderer.setSize(clientWidth,clientHeight);render();
-    });
+      renderer.setSize(clientWidth,clientHeight);
+      if(state.group) frameAssembly(state);else render();
+    };
+    resizeViewport();
+    const resize=new ResizeObserver(resizeViewport);
     resize.observe(host);
     controls.addEventListener('change',render);
     let pointer=[0,0];
@@ -151,6 +178,9 @@ export function Viewer({project,beam,column,selected,onSelect,valid}:{
     e.renderer.render(e.scene,e.camera);
   },[project,beam,column,valid]);
   useEffect(()=>{
+    if(engine.current && valid) frameAssembly(engine.current);
+  },[project.offsetZ,beam.d_mm,column.d_mm,valid]);
+  useEffect(()=>{
     const e=engine.current;
     if(!e?.group) return;
     e.renderer.clippingPlanes=cut?[new T.Plane(new T.Vector3(0,-1,0),project.offsetZ+project.height/4)]:[];
@@ -175,7 +205,7 @@ export function Viewer({project,beam,column,selected,onSelect,valid}:{
       <button type="button" aria-pressed={isolate} onClick={()=>setIsolate(!isolate)}>Isolar</button>
       <button type="button" aria-pressed={cut} onClick={()=>setCut(!cut)}>Corte</button>
       <button type="button" aria-pressed={exploded} onClick={()=>setExploded(!exploded)}>Explodir</button>
-      <button type="button" onClick={()=>{const e=engine.current;if(e){e.camera.position.set(640,365,-650);e.controls.target.set(26,0,0);e.controls.update();e.renderer.render(e.scene,e.camera);}}}>Restaurar vista</button>
+      <button type="button" onClick={()=>{if(engine.current) frameAssembly(engine.current,true);}}>Restaurar vista</button>
     </div>
     <div className="viewport" ref={mount}/>
     {(error||!valid)&&<p className="view-error">{error?'Visualização indisponível sem WebGL.':'Corrija os campos geométricos para montar a ligação.'}</p>}

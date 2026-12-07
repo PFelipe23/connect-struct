@@ -1,8 +1,7 @@
-import profilesJson from './profiles.json' with {type:'json'};
-import {bolts, beamLayout, geometry, validateLoad, manual, transport, historicalMatch} from './model.ts';
+import {bolts, beamLayout, geometry, validateLoad, manual, transport, historicalMatch, profiles} from './model.ts';
 import type {Load, Project, Profile} from './model.ts';
 
-export const profiles: Profile[] = profilesJson;
+export {profiles};
 export const catalogue = {
   source:'Open Structural Analysis, catálogo W Laminado (Gerdau), commit 3a504c9b',
   url:'https://github.com/ricardocorsini/open-structural-analysis/blob/3a504c9b900690427a1ee41d1005005de193f52a/osa/data/sections_steel.json',

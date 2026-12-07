@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {example,parseProject,transport,template} from '../src/model.ts';
+import {example,loadIssue,loadKeys,loadValueLimit,parseProject,transport,template} from '../src/model.ts';
 import {evaluate} from '../src/checks.ts';
 
 const checkNear=(actual:number|null, expected:number, tolerance:number)=>{
@@ -41,7 +41,7 @@ test('alterações paramétricas recalculam as verificações e retiram a resist
   const changed=evaluate({...example,thickness:8,width:120,gage:78,weldLeg:6}).combinations[0];
   assert.equal(changed.table,null);
   assert.ok(changed.checks.find(x=>x.id==='plate-block')!.rd!>previous.checks.find(x=>x.id==='plate-block')!.rd!);
-  assert.notEqual(changed.atWeld.My,previous.atWeld.My);
+  assert.notEqual(changed.atWeld?.My,previous.atWeld?.My);
   assert.equal(evaluate({...example,height:400}).combinations[0].checks.length,0);
   assert.equal(evaluate({...example,count:2.5}).combinations[0].checks.length,0);
 });
@@ -55,4 +55,34 @@ test('combinações fora do domínio e edições normativas desconhecidas não r
   assert.throws(()=>parseProject({...example,norm:'ABNT NBR 8800:2024'}));
   assert.throws(()=>parseProject({...example,height:Infinity}));
   assert.equal(template.norm,'ABNT NBR 8800:2008');
+});
+
+test('cada componente inválida impede verificações, tabela e transporte; o exemplo segue elegível',()=>{
+  const valid = example.loads[0];
+  assert.equal(loadIssue(valid),null);
+  for (const field of loadKeys) {
+    for (const value of [NaN,-Infinity,Infinity,-loadValueLimit-1,loadValueLimit+1]) {
+      const bad = {...valid,name:'ELU inválida',[field]:value};
+      const [goodResult,badResult] = evaluate({...example,loads:[valid,bad]}).combinations;
+      assert.equal(goodResult.table?.rd,120);
+      checkNear(goodResult.atWeld?.My ?? null,7.65,1e-9);
+      assert.match(loadIssue(bad) ?? '',new RegExp(`ELU inválida.*${field}:`));
+      assert.deepEqual(badResult.inputIssues.map(issue=>issue.field),[field]);
+      assert.equal(badResult.checks.length,0);
+      assert.equal(badResult.table,null);
+      assert.equal(badResult.atWeld,null);
+      assert.throws(()=>parseProject({...example,loads:[bad]}),new RegExp(`ELU inválida.*${field}:`));
+    }
+  }
+});
+
+test('diagnóstico reúne campos inválidos antes de classificar o domínio e aceita os limites inclusivos',()=>{
+  const load = {...example.loads[0],name:'Caso inválido',factored:false,Vz:-Infinity,My:NaN};
+  const result = evaluate({...example,loads:[load]}).combinations[0];
+  assert.deepEqual(result.inputIssues.map(issue=>issue.field),['Vz','My']);
+  assert.match(result.issue ?? '',/Caso inválido.*Vz:.*My:/);
+  assert.throws(()=>parseProject({...example,loads:[{...load,Vz:null,My:'0'}]}),/Caso inválido.*Vz:.*My:/);
+  const atLimit = {...example.loads[0],Vz:-loadValueLimit};
+  assert.equal(loadIssue(atLimit),null);
+  assert.equal(parseProject({...example,loads:[atLimit]}).loads[0].Vz,-loadValueLimit);
 });

@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Viewer,type Part,components} from './Viewer.tsx';
-import {bolts,example,library,loadIssue,loadKeys,manual,parseProject,template} from './model.ts';
+import {bolts,example,library,loadIssue,loadKeys,loadValueLimit,manual,parseProject,template} from './model.ts';
 import type {Load, NumericField, Project} from './model.ts';
 import {catalogue,evaluate,metals,profiles} from './checks.ts';
 import './style.css';
@@ -119,7 +119,11 @@ function App() {
     <div className="actions">
       <button onClick={()=>setMenu(!menu)} aria-expanded={menu}>Biblioteca</button>
       <button onClick={()=>input.current?.click()}>Abrir projeto</button>
-      <button onClick={()=>exportJson('connect-struct-lchs.json',project)}>Salvar JSON</button>
+      <button onClick={()=>{
+        const invalidLoad=output.combinations.find(combo=>combo.inputIssues.length>0);
+        if(invalidLoad?.issue) setMessage(invalidLoad.issue);
+        else exportJson('connect-struct-lchs.json',project);
+      }}>Salvar JSON</button>
       <input type="file" accept=".json,application/json" hidden ref={input} onChange={async e=>{
         const file=e.target.files?.[0];e.target.value='';if(!file)return;
         try{
@@ -179,17 +183,29 @@ function App() {
           <button disabled={project.loads.length<2} onClick={()=>{edit('loads',project.loads.filter((_,i)=>i!==loadIndex));setLoadIndex(0);}}>Remover</button></div>
           <label>Identificação<input maxLength={120} value={chosen.load.name} onChange={e=>editLoad({name:e.target.value})}/></label>
           <div className="form-grid load-grid">
-          {loadKeys.map((k,i)=><label key={k}>{k} [{i<3?'kN':'kN·m'}]<input type="number" step="any" value={chosen.load[k]} onChange={e=>editLoad({[k]:e.target.value===''?0:e.target.valueAsNumber})}/></label>)}
+          {loadKeys.map((field,i)=>{
+            const inputIssue=chosen.inputIssues.find(issue=>issue.field===field);
+            const fieldId=`load-${field}`;
+            const value=chosen.load[field];
+            return <div key={field}>
+              <label htmlFor={fieldId}>{field} [{i<3?'kN':'kN·m'}]</label>
+              <input id={fieldId} type="number" step="any" min={-loadValueLimit} max={loadValueLimit}
+                value={Number.isFinite(value)?value:''} aria-invalid={!!inputIssue}
+                aria-describedby={inputIssue?fieldId+'-error':undefined}
+                onChange={e=>editLoad({[field]:e.currentTarget.valueAsNumber})}/>
+              {inputIssue&&<small id={fieldId+'-error'} className="state excede">{inputIssue.message}</small>}
+            </div>;
+          })}
           </div>
           <label className="toggle"><input type="checkbox" checked={chosen.load.factored} onChange={e=>editLoad({factored:e.target.checked})}/> Já majorados para ELU</label>
           <p>x da face do pilar em direção à viga; z para cima; y completa a base destra. Os eixos locais coincidem com os de projeto nesta disposição. Momentos pela regra da mão direita. Entrada no centro da linha de furos, no plano médio da chapa.</p>
-          <p>Na linha da solda: My = {fmt(chosen.atWeld.My)} kN·m. Transporte por r × F. A excentricidade transversal chapa–alma é desprezada, conforme p. 95.</p>
-          {chosen.issue&&<p className="notice">{chosen.issue}</p>}
+          {chosen.atWeld&&<p>Na linha da solda: My = {fmt(chosen.atWeld.My)} kN·m. Transporte por r × F. A excentricidade transversal chapa–alma é desprezada, conforme p. 95.</p>}
+          {chosen.issue&&!chosen.inputIssues.length&&<p className="notice">{chosen.issue}</p>}
         </>}
         {tab==='verificações'&&<>
           <button className="primary" disabled={!valid} onClick={()=>setCalculated(key)}>Verificar todas as combinações</button>
           {table&&<p className="notice">Tabela histórica, p. {table.page}: Vᵣd = {fmt(table.rd)} kN, utilização {fmt(table.ratio*100,1)}%. Verifique o suporte separadamente.</p>}
-          {fresh&&chosen.issue&&<p className="notice">{chosen.issue}</p>}
+          {(fresh||chosen.inputIssues.length>0)&&chosen.issue&&<p className="notice">{chosen.issue}</p>}
           {fresh&&peak&&<p className="muted">Maior utilização calculada · {output.combinations[peak.i].load.name}: {peak.check.label}, {fmt((peak.check.ratio??0)*100,1)}%.</p>}
           {checks.length>0&&<ChecksTable rows={checks}/>}
           <details><summary>Busca assistida por quantidade</summary><p>Avalia de 2 a 6 parafusos. Preserva passo e bordas verticais ajustando a altura. Demais parâmetros fixos. Ordena pela menor quantidade.</p>
@@ -252,7 +268,8 @@ function Memo({project,data,fresh,fe,feLoad}:{project:Project;data:ReturnType<ty
     {line('Hipóteses',template.features.join(' · ')+'. x para a viga, z para cima, y completa a base destra. Esforços no centro do grupo e no plano da chapa. r = (gabarito, 0, 0) mm até a linha de ação a partir da solda.')}
     </ul>
     {data.combinations.map((combo,i)=><section key={i}><h3>{combo.load.name||'Combinação sem nome'}</h3>
-      <p>{loadKeys.map((k,j)=>k+' '+fmt(combo.load[k])+(j<3?' kN':' kN·m')).join(' · ')}. {combo.load.factored?'Esforços já majorados.':'Esforços não majorados.'} My transportado à solda = {fmt(combo.atWeld.My)} kN·m.</p>
+      <p>{loadKeys.map((field,i)=>`${field} ${combo.inputIssues.some(issue=>issue.field===field)?'inválido':fmt(combo.load[field])+(i<3?' kN':' kN·m')}`).join(' · ')}. {combo.load.factored?'Esforços já majorados.':'Esforços não majorados.'}
+        {combo.atWeld&&<> My transportado à solda = {fmt(combo.atWeld.My)} kN·m.</>}</p>
       {combo.issue&&<p>{combo.issue}</p>}
       {fresh&&combo.table&&<p>Resistência histórica p. {combo.table.page} · {combo.table.rd} kN · {fmt(combo.table.ratio*100)}%.</p>}
       {fresh&&combo.checks.length>0&&<>{<ChecksTable rows={combo.checks}/>}<ol className="print-references">{combo.checks.map(row=><li key={row.id}>{row.label}. {row.method} {row.reference}.</li>)}</ol></>}

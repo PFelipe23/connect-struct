@@ -1,5 +1,5 @@
 import profilesJson from './profiles.json' with {type:'json'};
-import {bolts, beamLayout, geometry, loadIssue, manual, transport, historicalMatch} from './model.ts';
+import {bolts, beamLayout, geometry, validateLoad, manual, transport, historicalMatch} from './model.ts';
 import type {Load, Project, Profile} from './model.ts';
 
 export const profiles: Profile[] = profilesJson;
@@ -93,9 +93,9 @@ export function evaluate(p:Project) {
   return {
     diagnostics,
     combinations:p.loads.map(load => {
-      const issue = loadIssue(load);
+      const {issue,inputIssues} = validateLoad(load);
       const checks = eligible && !issue ? checkCombination(p,load,beam) : [];
-      return {load,issue,atWeld:transport(load,[p.gage,0,0]),checks,
+      return {load,issue,inputIssues,atWeld:inputIssues.length ? null : transport(load,[p.gage,0,0]),checks,
         table:historical!==null && !issue ? {rd:historical,ratio:-load.Vz/historical,page:p.count===2?101:102} : null};
     }),
     norm:manual.norm, fullApproval:false as const,

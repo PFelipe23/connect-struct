@@ -30,6 +30,7 @@ export type Profile = {name: string; d_mm: number; bf_mm: number; tw_mm: number;
 export const loadKeys = ['N','Vy','Vz','Mt','My','Mz'] as const;
 export type LoadKey = typeof loadKeys[number];
 export type Load = Record<LoadKey,number> & {name: string; factored: boolean};
+export const loadValueLimit = 1_000_000;
 export const bolts = {
   '5/8': {d:16, hole:18, area:198},
   '3/4': {d:19, hole:21, area:285},
@@ -60,17 +61,41 @@ const inRange = (x: unknown, min: number, max: number): x is number =>
 const object = (raw: unknown): raw is Record<string,unknown> =>
   typeof raw === 'object' && raw !== null && !Array.isArray(raw);
 
+function loadInputIssues(load: Partial<Record<LoadKey,unknown>>) {
+  return loadKeys.flatMap(field => {
+    const value = load[field];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return [{field,message:'Informe um número finito.'}];
+    }
+    if (Math.abs(value) > loadValueLimit) {
+      return [{field,message:`Informe um valor entre −${loadValueLimit.toLocaleString('pt-BR')} e ${loadValueLimit.toLocaleString('pt-BR')}.`}];
+    }
+    return [];
+  });
+}
+
+function describeLoadInputIssues(name: string, issues: ReturnType<typeof loadInputIssues>) {
+  if (issues.length === 0) return null;
+  const fields = issues.map(({field,message}) => `${field}: ${message}`).join(' ');
+  return `Combinação “${name.trim() || 'sem nome'}”. ${fields}`;
+}
+
 export function parseProject(raw: unknown): Project {
   if (!object(raw) || raw.version !== 1 || raw.template !== 'LCHS' || raw.norm !== manual.norm ||
     typeof raw.beam !== 'string' || typeof raw.column !== 'string' || typeof raw.washer !== 'boolean' ||
     typeof raw.diameter !== 'string' || !Object.hasOwn(bolts, raw.diameter) ||
     !numericFields.every(key => inRange(raw[key], -5000, 5000)) ||
     !(raw.beamRoot === null || inRange(raw.beamRoot,0,100)) ||
-    !Array.isArray(raw.loads) || raw.loads.length < 1 || raw.loads.length > 100 ||
-    !raw.loads.every(load => object(load) && typeof load.name === 'string' && load.name.trim().length > 0 &&
-      load.name.length <= 120 && typeof load.factored === 'boolean' &&
-      loadKeys.every(key => inRange(load[key], -1e6, 1e6)))) {
+    !Array.isArray(raw.loads) || raw.loads.length < 1 || raw.loads.length > 100) {
     throw new Error('Projeto incompatível. Confira versão, norma, unidades, perfil e valores finitos.');
+  }
+  for (const [index, load] of raw.loads.entries()) {
+    if (!object(load) || typeof load.name !== 'string' || !load.name.trim() ||
+      load.name.length > 120 || typeof load.factored !== 'boolean') {
+      throw new Error(`Combinação ${index + 1} incompatível. Confira a identificação e a indicação de majoração.`);
+    }
+    const issue = describeLoadInputIssues(load.name, loadInputIssues(load));
+    if (issue) throw new Error(issue);
   }
   return raw as Project;
 }
@@ -129,12 +154,21 @@ export function geometry(p: Project, beam?: Profile, column?: Profile): Diagnost
   return issues;
 }
 
-export function loadIssue(load: Load): string | null {
-  if (!load.factored) return 'Informe esforços de cálculo já majorados. O programa não aplica coeficientes.';
-  if (load.Vz >= 0 || loadKeys.some(key => key !== 'Vz' && load[key] !== 0)) {
-    return 'Domínio: somente Vz negativo. Os demais esforços simultâneos ficam pendentes.';
+export function validateLoad(load: Load) {
+  const inputIssues = loadInputIssues(load);
+  let issue = describeLoadInputIssues(load.name,inputIssues);
+  if (!issue) {
+    if (!load.factored) {
+      issue = 'Informe esforços de cálculo já majorados. O programa não aplica coeficientes.';
+    } else if (load.Vz >= 0 || loadKeys.some(key => key !== 'Vz' && load[key] !== 0)) {
+      issue = 'Domínio: somente Vz negativo. Os demais esforços simultâneos ficam pendentes.';
+    }
   }
-  return null;
+  return {issue,inputIssues};
+}
+
+export function loadIssue(load: Load): string | null {
+  return validateLoad(load).issue;
 }
 
 /** Transporta o torsor de P a O. r = O→P (mm); forças kN; momentos kN·m. */

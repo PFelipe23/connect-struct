@@ -126,16 +126,33 @@ def solve_case(root, p, size):
                 mesh=[[nodes[i] for i in e] for e in elements.values()])
 
 
-def run(p):
-    if not isinstance(p,dict) or set(p) != {'width','height','gage','pitch','count','thickness','vz'}:
-        raise ValueError('Parâmetros de MEF incompatíveis.')
-    limits = dict(width=(30,400),height=(70,600),gage=(15,350),pitch=(30,120),count=(2,6),thickness=(6.3,15),vz=(-2000,-0.001))
-    for key,(low,high) in limits.items():
+def validate_input(p):
+    domain = json.loads(Path(__file__).with_name('lchs-domain.json').read_text(encoding='utf-8'))
+    fields = domain['fields']
+    messages = domain['messages']
+    if not isinstance(p,dict) or set(p) != set(fields):
+        raise ValueError(messages['shape'])
+    for key,rule in fields.items():
         value = p[key]
-        if type(value) not in (int,float) or not math.isfinite(value) or not low <= value <= high:
-            raise ValueError(f'{key}: fora do domínio numérico do MEF.')
-    if type(p['count']) is not int or p['gage']>=p['width'] or (p['count']-1)*p['pitch']>=p['height']:
-        raise ValueError('Pontos de carga fora do domínio da chapa.')
+        label = rule['label']
+        if type(value) not in (int,float) or (isinstance(value,float) and not math.isfinite(value)):
+            raise ValueError(f'{label}: informe um número finito para o MEF.')
+        if not rule['min'] <= value <= rule['max']:
+            low = str(rule['min']).replace('.',',')
+            high = str(rule['max']).replace('.',',')
+            unit = f" {rule['unit']}" if rule['unit'] else ''
+            raise ValueError(f'{label}: o MEF aceita valores entre {low} e {high}{unit}.')
+        if rule.get('integer') and value != int(value):
+            raise ValueError(f'{label}: o MEF exige um número inteiro.')
+    if p['gage']>=p['width']:
+        raise ValueError(messages['gage'])
+    if (p['count']-1)*p['pitch']>=p['height']:
+        raise ValueError(messages['rows'])
+    return {**p,'count':int(p['count'])}
+
+
+def run(p):
+    p = validate_input(p)
     for program in ('gmsh','ccx'):
         if not shutil.which(program):
             raise RuntimeError(f'{program} não encontrado no PATH. Consulte o README.')

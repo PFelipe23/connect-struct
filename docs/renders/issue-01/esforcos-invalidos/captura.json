@@ -1,0 +1,16 @@
+{
+  "cenario": "esforcos-invalidos",
+  "revisoes": {
+    "antes": "edee0ac1efcba09c96bf1fdf3889330eff83a28b",
+    "depois": "e95627435f613804c8f4fec648b257b0899cd624"
+  },
+  "viewport_css_px": {
+    "width": 1360,
+    "height": 900
+  },
+  "escala_de_pixels": 1,
+  "idioma": "pt-BR",
+  "fuso": "UTC",
+  "chromium": "156.0.8078.79",
+  "playwright": "1.62.0"
+}

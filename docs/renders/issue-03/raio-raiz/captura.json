@@ -1,0 +1,16 @@
+{
+  "cenario": "raio-raiz",
+  "revisoes": {
+    "antes": "e95627435f613804c8f4fec648b257b0899cd624",
+    "depois": "458784961b7f0587d7b08b1495e232c6cddcee39"
+  },
+  "viewport_css_px": {
+    "width": 1360,
+    "height": 900
+  },
+  "escala_de_pixels": 1,
+  "idioma": "pt-BR",
+  "fuso": "UTC",
+  "chromium": "156.0.8078.79",
+  "playwright": "1.62.0"
+}

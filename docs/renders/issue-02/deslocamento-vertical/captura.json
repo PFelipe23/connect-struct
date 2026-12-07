@@ -1,0 +1,16 @@
+{
+  "cenario": "deslocamento-vertical",
+  "revisoes": {
+    "antes": "98d2b8827123c21f4ea903b1c252d35ff8f9c240",
+    "depois": "edee0ac1efcba09c96bf1fdf3889330eff83a28b"
+  },
+  "viewport_css_px": {
+    "width": 1360,
+    "height": 900
+  },
+  "escala_de_pixels": 1,
+  "idioma": "pt-BR",
+  "fuso": "UTC",
+  "chromium": "156.0.8078.79",
+  "playwright": "1.62.0"
+}

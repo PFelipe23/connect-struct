@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {Viewer,type Part,components} from './Viewer.tsx';
 import {bolts,example,library,loadIssue,loadKeys,loadValueLimit,manual,parseProject,template} from './model.ts';
 import type {Load, NumericField, Project} from './model.ts';
-import {columnSegment} from './model.ts';
+import {beamRootIssue,columnSegment} from './model.ts';
 import {catalogue,evaluate,metals,profiles} from './checks.ts';
 import './style.css';
 
@@ -71,6 +71,7 @@ function App() {
   const fresh=calculated===key;
   const beam=profiles.find(p=>p.name===project.beam);
   const column=profiles.find(p=>p.name===project.column);
+  const rootIssue=beamRootIssue(project.beamRoot,beam);
   const pillarSegment=beam&&column?columnSegment(project,beam,column):null;
   const valid=!output.diagnostics.some(d=>d.level==='error') && !!beam && !!column;
   const chosen=output.combinations[loadIndex];
@@ -133,7 +134,8 @@ function App() {
       <button onClick={()=>input.current?.click()}>Abrir projeto</button>
       <button onClick={()=>{
         const invalidLoad=output.combinations.find(combo=>combo.inputIssues.length>0);
-        if(invalidLoad?.issue) setMessage(invalidLoad.issue);
+        if(rootIssue) setMessage(rootIssue);
+        else if(invalidLoad?.issue) setMessage(invalidLoad.issue);
         else exportJson('connect-struct-lchs.json',project);
       }}>Salvar JSON</button>
       <input type="file" accept=".json,application/json" hidden ref={input} onChange={async e=>{
@@ -174,8 +176,18 @@ function App() {
           <h3>{partNames[part]}</h3>
           <div className="form-grid">
           {part==='viga'&&<>{profile('beam')}{num('gap')}{num('offsetY')}{num('offsetZ')}
-            <label>Raio da raiz confirmado [mm]<input type="number" min="0" value={project.beamRoot??''} placeholder="Pendente"
-              onChange={e=>edit('beamRoot',e.target.value===''?null:e.target.valueAsNumber)}/></label></>}
+            <div>
+              <label htmlFor="beam-root">Raio da raiz confirmado [mm]</label>
+              <input id="beam-root" type="number" step="any" min="0"
+                value={project.beamRoot!==null&&Number.isFinite(project.beamRoot)?project.beamRoot:''}
+                placeholder="Pendente" aria-invalid={!!rootIssue}
+                aria-describedby={rootIssue?'beam-root-error':undefined}
+                onChange={e=>{
+                  const field=e.currentTarget;
+                  edit('beamRoot',field.value===''&&!field.validity.badInput?null:field.valueAsNumber);
+                }}/>
+              {rootIssue&&<small id="beam-root-error" className="state excede">{rootIssue}</small>}
+            </div></>}
           {part==='pilar'&&<>{profile('column')}<p className="muted">Mesa frontal no plano x = 0. Resistência do suporte pendente.</p></>}
           {part==='chapa'&&['height','width','thickness'].map(k=>num(k as NumericField))}
           {part==='parafusos'&&<>{num('count')}{num('gage')}{num('pitch')}{num('boltLength')}

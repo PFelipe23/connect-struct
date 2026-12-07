@@ -1,3 +1,5 @@
+import profilesJson from './profiles.json' with {type:'json'};
+
 export const manual = {
   title: 'Gerdau, Ligações para Estruturas de Aço, 7ª ed. (2018)',
   url: 'https://gsn.gerdau.com/sites/gsn_gerdau/files/downloadable_files/Manual%20Liga%C3%A7%C3%B5es%20para%20Estruturas%20de%20A%C3%A7o.pdf',
@@ -27,6 +29,7 @@ export const template = {
 } as const;
 
 export type Profile = {name: string; d_mm: number; bf_mm: number; tw_mm: number; tf_mm: number};
+export const profiles: readonly Profile[] = profilesJson;
 export const loadKeys = ['N','Vy','Vz','Mt','My','Mz'] as const;
 export type LoadKey = typeof loadKeys[number];
 export type Load = Record<LoadKey,number> & {name: string; factored: boolean};
@@ -80,15 +83,34 @@ function describeLoadInputIssues(name: string, issues: ReturnType<typeof loadInp
   return `Combinação “${name.trim() || 'sem nome'}”. ${fields}`;
 }
 
+export function beamRootIssue(radius: unknown, beam?: Profile): string|null {
+  if (radius===null) return null;
+  if (typeof radius!=='number' || !inRange(radius,0,100)) {
+    return 'Raio da raiz da viga: informe um número finito entre 0 e 100 mm.';
+  }
+  if (!beam) return null;
+  const halfClearHeight=beam.d_mm/2-beam.tf_mm;
+  const flangeOverhang=(beam.bf_mm-beam.tw_mm)/2;
+  const format=(value:number)=>value.toLocaleString('pt-BR',{maximumFractionDigits:4});
+  if (radius>=halfClearHeight) {
+    return `Raio da raiz da viga incompatível com ${beam.name}. Informe um valor menor que ${format(halfClearHeight)} mm para manter altura livre entre as raízes.`;
+  }
+  if (radius>flangeOverhang) {
+    return `Raio da raiz da viga incompatível com ${beam.name}. O raio não pode exceder ${format(flangeOverhang)} mm, o balanço da mesa em cada lado da alma.`;
+  }
+  return null;
+}
+
 export function parseProject(raw: unknown): Project {
   if (!object(raw) || raw.version !== 1 || raw.template !== 'LCHS' || raw.norm !== manual.norm ||
     typeof raw.beam !== 'string' || typeof raw.column !== 'string' || typeof raw.washer !== 'boolean' ||
     typeof raw.diameter !== 'string' || !Object.hasOwn(bolts, raw.diameter) ||
     !numericFields.every(key => inRange(raw[key], -5000, 5000)) ||
-    !(raw.beamRoot === null || inRange(raw.beamRoot,0,100)) ||
     !Array.isArray(raw.loads) || raw.loads.length < 1 || raw.loads.length > 100) {
     throw new Error('Projeto incompatível. Confira versão, norma, unidades, perfil e valores finitos.');
   }
+  const rootIssue = beamRootIssue(raw.beamRoot,profiles.find(profile=>profile.name===raw.beam));
+  if (rootIssue) throw new Error(rootIssue);
   for (const [index, load] of raw.loads.entries()) {
     if (!object(load) || typeof load.name !== 'string' || !load.name.trim() ||
       load.name.length > 120 || typeof load.factored !== 'boolean') {
@@ -129,7 +151,8 @@ export function geometry(p: Project, beam?: Profile, column?: Profile): Diagnost
   const layout = beamLayout(p,beam);
   const plateEdge = Math.min(layout.topEdge, p.width-p.gage);
   const tip = p.gage-p.gap;
-  const straightHalf = beam.d_mm/2-beam.tf_mm-(p.beamRoot ?? 0);
+  const rootIssue = beamRootIssue(p.beamRoot,beam);
+  if (rootIssue) issues.push({level:'error',text:rootIssue});
   require(Number.isInteger(p.count) && p.count >= 2 && p.count <= 6, 'A linha deve ter de 2 a 6 parafusos.');
   require(p.pitch >= 3*d, 'Passo inferior a 3 diâmetros nominais (limite do modelo).');
   require(p.gap >= 10 && tip >= 1.5*d && plateEdge >= 1.5*d, 'Folga < 10 mm ou distância de centro a borda < 1,5 diâmetro.');
@@ -139,8 +162,11 @@ export function geometry(p: Project, beam?: Profile, column?: Profile): Diagnost
   require(segment.fits,segment.maxOffset < 0
     ? 'A chapa e seus filetes excedem a altura do trecho do pilar.'
     : `O deslocamento vertical deixa a chapa ou seus filetes fora do trecho do pilar. Limite em módulo: ${segment.maxOffset.toLocaleString('pt-BR')} mm.`);
-  require(p.height/2 < straightHalf, 'A chapa invade a mesa ou a região da raiz da viga. Recortes não são suportados.');
-  require((p.count-1)*p.pitch/2 + 0.9*d < straightHalf, 'Envelope preliminar da ferramenta interfere com a mesa da viga.');
+  if (!rootIssue) {
+    const straightHalf = beam.d_mm/2-beam.tf_mm-(p.beamRoot ?? 0);
+    require(p.height/2 < straightHalf, 'A chapa invade a mesa ou a região da raiz da viga. Recortes não são suportados.');
+    require((p.count-1)*p.pitch/2 + 0.9*d < straightHalf, 'Envelope preliminar da ferramenta interfere com a mesa da viga.');
+  }
   require(p.gage-p.gap >= hole/2 && p.gage >= 0.9*d, 'Furo ou ferramenta interfere com a extremidade da viga ou com o pilar.');
   require(p.weldLeg > 0 && p.weldLeg <= Math.min(column.tf_mm,p.thickness), 'Perna do filete excede a menor espessura unida ou não é positiva.');
   require(Math.abs(layout.plateY) + p.thickness/2 + Math.max(p.weldLeg, 0.9*d) <= column.bf_mm/2,

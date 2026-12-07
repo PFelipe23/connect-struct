@@ -56,8 +56,14 @@ export const example: Project = {
   loads:[{name:'ELU: 1,4 CP + 1,5 SC', factored:true, N:0, Vy:0, Vz:-102, Mt:0, My:0, Mz:0}],
 };
 
-const numericFields = ['height','width','thickness','count','pitch','gage','gap','offsetY','offsetZ','weldLeg','boltLength'] as const;
-export type NumericField = typeof numericFields[number];
+export const numericFieldLabels = {
+  height:'Altura da chapa [mm]',width:'Largura da chapa [mm]',thickness:'Espessura da chapa [mm]',
+  count:'Quantidade de parafusos',pitch:'Passo vertical [mm]',gage:'Gabarito x [mm]',
+  gap:'Folga na face do pilar [mm]',offsetY:'Deslocamento transversal y [mm]',
+  offsetZ:'Deslocamento vertical z [mm]',weldLeg:'Perna do filete [mm]',boltLength:'Comprimento sob cabeça [mm]',
+} as const;
+export type NumericField = keyof typeof numericFieldLabels;
+const numericFields = Object.keys(numericFieldLabels) as NumericField[];
 
 const inRange = (x: unknown, min: number, max: number): x is number =>
   typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max;
@@ -102,19 +108,37 @@ export function beamRootIssue(radius: unknown, beam?: Profile): string|null {
 }
 
 export function parseProject(raw: unknown): Project {
-  if (!object(raw) || raw.version !== 1 || raw.template !== 'LCHS' || raw.norm !== manual.norm ||
-    typeof raw.beam !== 'string' || typeof raw.column !== 'string' || typeof raw.washer !== 'boolean' ||
-    typeof raw.diameter !== 'string' || !Object.hasOwn(bolts, raw.diameter) ||
-    !numericFields.every(key => inRange(raw[key], -5000, 5000)) ||
-    !Array.isArray(raw.loads) || raw.loads.length < 1 || raw.loads.length > 100) {
-    throw new Error('Projeto incompatível. Confira versão, norma, unidades, perfil e valores finitos.');
+  if (!object(raw)) throw new Error('O arquivo deve conter um objeto de projeto.');
+  if (raw.version !== 1) throw new Error('Versão do arquivo de projeto incompatível.');
+  if (raw.template !== 'LCHS') throw new Error('Template incompatível. Selecione uma ligação LCHS.');
+  if (raw.norm !== manual.norm) throw new Error(`Norma incompatível. O projeto deve usar ${manual.norm}.`);
+  if (typeof raw.beam !== 'string') throw new Error('Perfil da viga: informe a identificação do perfil.');
+  if (typeof raw.column !== 'string') throw new Error('Perfil do pilar: informe a identificação do perfil.');
+  if (typeof raw.washer !== 'boolean') throw new Error('Arruelas: indique se são usadas na ligação.');
+  if (typeof raw.diameter !== 'string' || !Object.hasOwn(bolts,raw.diameter)) {
+    throw new Error('Diâmetro nominal: selecione um diâmetro de parafuso disponível.');
+  }
+  for (const field of numericFields) {
+    if (!inRange(raw[field],-5000,5000)) {
+      throw new Error(`${numericFieldLabels[field]}: informe um número finito entre −5.000 e 5.000.`);
+    }
   }
   const rootIssue = beamRootIssue(raw.beamRoot,profiles.find(profile=>profile.name===raw.beam));
   if (rootIssue) throw new Error(rootIssue);
+  if (!Array.isArray(raw.loads) || raw.loads.length < 1 || raw.loads.length > 100) {
+    throw new Error('Combinações: informe entre 1 e 100 combinações.');
+  }
   for (const [index, load] of raw.loads.entries()) {
-    if (!object(load) || typeof load.name !== 'string' || !load.name.trim() ||
-      load.name.length > 120 || typeof load.factored !== 'boolean') {
-      throw new Error(`Combinação ${index + 1} incompatível. Confira a identificação e a indicação de majoração.`);
+    const number = index+1;
+    if (!object(load)) throw new Error(`Combinação ${number}: dados inválidos.`);
+    if (typeof load.name !== 'string' || !load.name.trim()) {
+      throw new Error(`Combinação ${number}: preencha o campo Identificação.`);
+    }
+    if (load.name.length > 120) {
+      throw new Error(`Combinação ${number}: use até 120 caracteres no campo Identificação.`);
+    }
+    if (typeof load.factored !== 'boolean') {
+      throw new Error(`Combinação ${number}: indique se os esforços já foram majorados para ELU.`);
     }
     const issue = describeLoadInputIssues(load.name, loadInputIssues(load));
     if (issue) throw new Error(issue);

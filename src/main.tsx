@@ -7,6 +7,8 @@ import {columnSegment} from './model.ts';
 import {catalogue,evaluate,metals,profiles} from './checks.ts';
 import './style.css';
 
+import {summarizeVerification,verificationLabels} from './check-summary.ts';
+
 const fmt=(x:number|null,digits=2)=> x===null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:digits}).format(x);
 const partNames:Record<Part,string>={viga:'Viga',pilar:'Pilar',chapa:'Chapa',parafusos:'Parafusos',soldas:'Soldas'};
 const fields: Partial<Record<NumericField,[string,number]>>={
@@ -69,6 +71,7 @@ function App() {
   const feKey=JSON.stringify([project,loadIndex]);
   const feCurrent=fe?.key===feKey;
   const fresh=calculated===key;
+  const verification=summarizeVerification(output,fresh);
   const beam=profiles.find(p=>p.name===project.beam);
   const column=profiles.find(p=>p.name===project.column);
   const pillarSegment=beam&&column?columnSegment(project,beam,column):null;
@@ -76,8 +79,6 @@ function App() {
   const chosen=output.combinations[loadIndex];
   const currentFe=feCurrent?fe.data:null;
   const mesh=currentFe?.cases[meshIndex];
-  const peak=output.combinations.flatMap((combo,i)=>combo.checks.map(check=>({check,i})))
-    .filter(item=>item.check.ratio!==null).sort((a,b)=>(b.check.ratio??0)-(a.check.ratio??0))[0];
 
   const edit=<K extends keyof Project>(field:K,value:Project[K])=>{
     setProject(p=>({...p,[field]:value}));setMessage('');setSearch(null);
@@ -216,14 +217,16 @@ function App() {
         </>}
         {tab==='verificações'&&<>
           <button className="primary" disabled={!valid} onClick={()=>setCalculated(key)}>Verificar todas as combinações</button>
+          <VerificationSummary data={verification}/>
           {table&&<p className="notice">Tabela histórica, p. {table.page}: Vᵣd = {fmt(table.rd)} kN, utilização {fmt(table.ratio*100,1)}%. Verifique o suporte separadamente.</p>}
-          {(fresh||chosen.inputIssues.length>0)&&chosen.issue&&<p className="notice">{chosen.issue}</p>}
-          {fresh&&peak&&<p className="muted">Maior utilização calculada · {output.combinations[peak.i].load.name}: {peak.check.label}, {fmt((peak.check.ratio??0)*100,1)}%.</p>}
           {checks.length>0&&<ChecksTable rows={checks}/>}
           <details><summary>Busca assistida por quantidade</summary><p>Avalia de 2 a 6 parafusos. Preserva passo e bordas verticais ajustando a altura. Demais parâmetros fixos. Ordena pela menor quantidade.</p>
            <button onClick={()=>setSearch(searchCounts(project))}>Comparar alternativas</button>
-           {search&&<ul>{search.map(c=><li key={c.project.count}>{c.project.count} parafusos · {c.status}{c.governing&&' · '+c.governing}
-             {c.eligible&&<button onClick={()=>{setProject(c.project);setSearch(null);}}>Aplicar</button>}</li>)}</ul>}
+           {search&&<ul>{search.map(({project:candidate,verification})=><li key={candidate.count}>
+             <details><summary>{candidate.count} parafusos · {verificationLabels[verification.status]}</summary>
+               <VerificationSummary data={verification}/>
+               {verification.canApply&&<button onClick={()=>{setProject(candidate);setSearch(null);}}>Aplicar</button>}
+             </details></li>)}</ul>}
           </details>
         </>}
         {tab==='MEF'&&<>
@@ -247,7 +250,7 @@ function App() {
         {tab==='memorial'&&<>
           <button className="primary" onClick={()=>window.print()}>Imprimir / salvar PDF</button>
           <p className="muted">O memorial inclui os resultados calculados para a revisão atual do projeto.</p>
-          <Memo project={project} data={output} segment={pillarSegment} fresh={fresh} fe={currentFe} feLoad={chosen.load.name}/>
+          <Memo project={project} data={output} verification={verification} segment={pillarSegment} fresh={fresh} fe={currentFe} feLoad={chosen.load.name}/>
         </>}
         </div>
       </section>
@@ -259,13 +262,34 @@ function App() {
   </main></>;
 }
 
+type Verification = ReturnType<typeof summarizeVerification>;
+
+function VerificationSummary({data}:{data:Verification}){
+  const {governing}=data;
+  return <section className="verification-summary" aria-label="Resumo da ligação">
+    <h3>Resumo da ligação</h3>
+    <p className={'state '+data.status}><strong>{verificationLabels[data.status]}</strong></p>
+    {data.geometryErrors.length>0&&<ul>{data.geometryErrors.map(error=><li key={error.text}>{error.text}</li>)}</ul>}
+    {data.combinations.length===0&&<p>Nenhuma combinação disponível.</p>}
+    <ul className="verification-combinations">
+      {data.combinations.map((combo,i)=><li key={i}>
+        <p><strong>{combo.name}</strong> · <span className={'state '+combo.status}>{verificationLabels[combo.status]}</span></p>
+        {combo.reason&&<p>{combo.reason}</p>}
+        {combo.exceeded.length>0&&<p>Limites excedidos · {combo.exceeded.map(check=>check.label).join(', ')}.</p>}
+        {combo.pending.length>0&&<p>Pendências · {combo.pending.map(check=>check.label).join(', ')}.</p>}
+      </li>)}
+    </ul>
+    {governing&&<p className="muted">Maior utilização calculada · {governing.name} · {governing.check.label} · {fmt(governing.ratio*100,1)}%.</p>}
+  </section>;
+}
+
 function ChecksTable({rows}:{rows:ReturnType<typeof evaluate>['combinations'][number]['checks']}){
   return <div className="table-wrap"><table><thead><tr><th>Verificação</th><th>Sd</th><th>Rd</th><th>Uso</th><th>Estado</th></tr></thead>
   <tbody>{rows.map(row=><tr key={row.id}><td><details><summary>{row.label}</summary><p>{row.method} {row.reference}.</p></details></td>
     <td>{fmt(row.sd)} {row.unit}</td><td>{fmt(row.rd)}</td><td>{row.ratio===null?'—':fmt(row.ratio*100,1)+'%'}</td>
     <td className={'state '+row.status}>{row.status}</td></tr>)}</tbody></table></div>;
 }
-function Memo({project,data,segment,fresh,fe,feLoad}:{project:Project;data:ReturnType<typeof evaluate>;segment:ReturnType<typeof columnSegment>|null;fresh:boolean;fe:SolverResult|null;feLoad:string}){
+function Memo({project,data,verification,segment,fresh,fe,feLoad}:{project:Project;data:ReturnType<typeof evaluate>;verification:Verification;segment:ReturnType<typeof columnSegment>|null;fresh:boolean;fe:SolverResult|null;feLoad:string}){
   const line=(title:string,value:ReactNode)=><li><strong>{title} </strong>{value}</li>;
   return <article className="memo"><h2>Memorial · LCHS</h2>
     <ul>
@@ -280,14 +304,13 @@ function Memo({project,data,segment,fresh,fe,feLoad}:{project:Project;data:Retur
     {line('Materiais',Object.values(metals).map(m=>m.label+' fu='+m.fu+' MPa'+('fy' in m?' fy='+m.fy+' MPa':'')).join(' · '))}
     {line('Hipóteses',template.features.join(' · ')+'. x para a viga, z para cima, y completa a base destra. Esforços no centro do grupo e no plano da chapa. r = (gabarito, 0, 0) mm até a linha de ação a partir da solda.')}
     </ul>
+    <VerificationSummary data={verification}/>
     {data.combinations.map((combo,i)=><section key={i}><h3>{combo.load.name||'Combinação sem nome'}</h3>
       <p>{loadKeys.map((field,i)=>`${field} ${combo.inputIssues.some(issue=>issue.field===field)?'inválido':fmt(combo.load[field])+(i<3?' kN':' kN·m')}`).join(' · ')}. {combo.load.factored?'Esforços já majorados.':'Esforços não majorados.'}
         {combo.atWeld&&<> My transportado à solda = {fmt(combo.atWeld.My)} kN·m.</>}</p>
-      {combo.issue&&<p>{combo.issue}</p>}
       {fresh&&combo.table&&<p>Resistência histórica p. {combo.table.page} · {combo.table.rd} kN · {fmt(combo.table.ratio*100)}%.</p>}
       {fresh&&combo.checks.length>0&&<>{<ChecksTable rows={combo.checks}/>}<ol className="print-references">{combo.checks.map(row=><li key={row.id}>{row.label}. {row.method} {row.reference}.</li>)}</ol></>}
     </section>)}
-    {!fresh&&<p>Verificações pendentes para a revisão atual.</p>}
     <h3>MEF</h3>
     {fe?<><p>{feLoad} · Gmsh {fe.gmsh} · {fe.ccx} · {fe.model}</p>
       <p>Equilíbrio {fe.equilibrated?'confirmado':'fora da tolerância'}. Variação da sonda {fmt(fe.relativeDisplacementChange*100)}%. Critério numérico {fe.qualified?'atingido':'não atingido'}.</p>
@@ -300,12 +323,7 @@ function searchCounts(input:Project) {
   const edge=(input.height-(input.count-1)*input.pitch)/2;
   return [2,3,4,5,6].map(count=>{
     const project={...input,count,height:2*edge+(count-1)*input.pitch};
-    const result=evaluate(project);
-    const eligible=!result.diagnostics.some(x=>x.level==='error')&&result.combinations.every(c=>!c.issue&&c.checks.some(row=>row.status==='atende')&&!c.checks.some(row=>row.status==='excede'));
-    const peak=result.combinations.flatMap(c=>c.checks.map(row=>({row,load:c.load.name})))
-      .filter(x=>x.row.ratio!==null).sort((a,b)=>(b.row.ratio??0)-(a.row.ratio??0))[0];
-    const governing=peak?`${peak.row.label} (${fmt((peak.row.ratio??0)*100,1)}%, ${peak.load})`:null;
-    return {project,eligible,governing,status:eligible?'atende às verificações calculadas; pendências permanecem':'incompatível ou excede verificação'};
+    return {project,verification:summarizeVerification(evaluate(project),true)};
   });
 }
 

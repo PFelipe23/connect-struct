@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {Viewer,type Part,components} from './Viewer.tsx';
 import {bolts,example,library,loadIssue,loadKeys,manual,parseProject,template} from './model.ts';
 import type {Load, NumericField, Project} from './model.ts';
+import {columnSegment} from './model.ts';
 import {catalogue,evaluate,metals,profiles} from './checks.ts';
 import './style.css';
 
@@ -70,6 +71,7 @@ function App() {
   const fresh=calculated===key;
   const beam=profiles.find(p=>p.name===project.beam);
   const column=profiles.find(p=>p.name===project.column);
+  const pillarSegment=beam&&column?columnSegment(project,beam,column):null;
   const valid=!output.diagnostics.some(d=>d.level==='error') && !!beam && !!column;
   const chosen=output.combinations[loadIndex];
   const currentFe=feCurrent?fe.data:null;
@@ -89,8 +91,18 @@ function App() {
   };
   const num=(field:NumericField)=>{
     const [label,step]=fields[field]!;
-    return <label key={field}>{label}<input type="number" value={project[field]} step={step}
-      onChange={e=>edit(field,e.currentTarget.value===''?0:e.currentTarget.valueAsNumber)}/></label>;
+    const segment=field==='offsetZ'?pillarSegment:null;
+    const limit=segment && segment.maxOffset>=0?segment.maxOffset:undefined;
+    return <div key={field}>
+      <label htmlFor={field}>{label}</label>
+      <input id={field} type="number" value={project[field]} step={field==='offsetZ'?'any':step}
+        min={limit===undefined?undefined:-limit} max={limit} aria-invalid={segment?!segment.fits:undefined}
+        aria-describedby={segment?'offsetZ-range':undefined}
+        onChange={e=>edit(field,e.currentTarget.value===''?0:e.currentTarget.valueAsNumber)}/>
+      {segment&&<small id="offsetZ-range" className={segment.fits?'muted':'state excede'}>
+        {limit===undefined?'A chapa excede a altura do trecho do pilar.':`Faixa de ±${fmt(limit,4)} mm em relação ao centro do trecho do pilar.`}
+      </small>}
+    </div>;
   };
   function profile(key:'beam'|'column'){
     const p=key==='beam'?beam:column;
@@ -219,7 +231,7 @@ function App() {
         {tab==='memorial'&&<>
           <button className="primary" onClick={()=>window.print()}>Imprimir / salvar PDF</button>
           <p className="muted">O memorial inclui os resultados calculados para a revisão atual do projeto.</p>
-          <Memo project={project} data={output} fresh={fresh} fe={currentFe} feLoad={chosen.load.name}/>
+          <Memo project={project} data={output} segment={pillarSegment} fresh={fresh} fe={currentFe} feLoad={chosen.load.name}/>
         </>}
         </div>
       </section>
@@ -237,7 +249,7 @@ function ChecksTable({rows}:{rows:ReturnType<typeof evaluate>['combinations'][nu
     <td>{fmt(row.sd)} {row.unit}</td><td>{fmt(row.rd)}</td><td>{row.ratio===null?'—':fmt(row.ratio*100,1)+'%'}</td>
     <td className={'state '+row.status}>{row.status}</td></tr>)}</tbody></table></div>;
 }
-function Memo({project,data,fresh,fe,feLoad}:{project:Project;data:ReturnType<typeof evaluate>;fresh:boolean;fe:SolverResult|null;feLoad:string}){
+function Memo({project,data,segment,fresh,fe,feLoad}:{project:Project;data:ReturnType<typeof evaluate>;segment:ReturnType<typeof columnSegment>|null;fresh:boolean;fe:SolverResult|null;feLoad:string}){
   const line=(title:string,value:ReactNode)=><li><strong>{title} </strong>{value}</li>;
   return <article className="memo"><h2>Memorial · LCHS</h2>
     <ul>
@@ -248,6 +260,7 @@ function Memo({project,data,fresh,fe,feLoad}:{project:Project;data:ReturnType<ty
     {line('Parafusos',project.count+' × '+project.diameter+'″, furo '+bolts[project.diameter].hole+' mm, comprimento '+project.boltLength+' mm, '+(project.washer?'com':'sem')+' arruelas')}
     {line('Soldas',`Dois filetes de ${fmt(project.weldLeg)} mm, garganta ${fmt(project.weldLeg/Math.SQRT2)} mm e extensão ${fmt(project.height)} mm por linha.`)}
     {line('Disposição',`Passo ${project.pitch}; gabarito ${project.gage}; folga ${project.gap}; offsets y/z ${project.offsetY}/${project.offsetZ} mm. Raio da raiz da viga: ${project.beamRoot??'pendente'}.`)}
+    {segment&&line('Posição vertical',`Trecho do pilar de ${fmt(segment.length,4)} mm centrado em z = 0. ${segment.maxOffset>=0?`Faixa de ±${fmt(segment.maxOffset,4)} mm para o centro da chapa e dos filetes. `:''}${segment.fits?'Chapa e filetes contidos no trecho.':'Chapa ou filetes fora do trecho.'} A faixa expressa apenas a compatibilidade geométrica.`)}
     {line('Materiais',Object.values(metals).map(m=>m.label+' fu='+m.fu+' MPa'+('fy' in m?' fy='+m.fy+' MPa':'')).join(' · '))}
     {line('Hipóteses',template.features.join(' · ')+'. x para a viga, z para cima, y completa a base destra. Esforços no centro do grupo e no plano da chapa. r = (gabarito, 0, 0) mm até a linha de ação a partir da solda.')}
     </ul>

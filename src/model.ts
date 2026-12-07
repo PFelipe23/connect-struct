@@ -85,6 +85,13 @@ export function beamLayout(p: Project, beam: Profile) {
   };
 }
 
+/** Trecho do pilar centrado em z = 0; a chapa e seus filetes têm a mesma altura. */
+export function columnSegment(p: Pick<Project,'height'|'offsetZ'>, beam: Profile, column: Profile) {
+  const length = Math.max(beam.d_mm,column.d_mm)+270;
+  const maxOffset = (length-p.height)/2;
+  return {length,maxOffset,fits:Math.abs(p.offsetZ)<=maxOffset};
+}
+
 export type Diagnostic = {level:'error'|'pending'|'note'; text:string};
 export function geometry(p: Project, beam?: Profile, column?: Profile): Diagnostic[] {
   const issues: Diagnostic[] = [];
@@ -103,6 +110,10 @@ export function geometry(p: Project, beam?: Profile, column?: Profile): Diagnost
   require(p.gap >= 10 && tip >= 1.5*d && plateEdge >= 1.5*d, 'Folga < 10 mm ou distância de centro a borda < 1,5 diâmetro.');
   require(p.thickness >= Math.max(p.height/64,p.count===6?8:6.3) && p.thickness <= d/2+2,
     'Espessura fora dos limites de flexibilidade/estabilidade das pp. 95 e 99.');
+  const segment = columnSegment(p,beam,column);
+  require(segment.fits,segment.maxOffset < 0
+    ? 'A chapa e seus filetes excedem a altura do trecho do pilar.'
+    : `O deslocamento vertical deixa a chapa ou seus filetes fora do trecho do pilar. Limite em módulo: ${segment.maxOffset.toLocaleString('pt-BR')} mm.`);
   require(p.height/2 < straightHalf, 'A chapa invade a mesa ou a região da raiz da viga. Recortes não são suportados.');
   require((p.count-1)*p.pitch/2 + 0.9*d < straightHalf, 'Envelope preliminar da ferramenta interfere com a mesa da viga.');
   require(p.gage-p.gap >= hole/2 && p.gage >= 0.9*d, 'Furo ou ferramenta interfere com a extremidade da viga ou com o pilar.');

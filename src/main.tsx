@@ -1,0 +1,282 @@
+import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {createRoot} from 'react-dom/client';
+import {Viewer,type Part,components} from './Viewer.tsx';
+import {bolts,example,library,loadIssue,loadKeys,manual,parseProject,template} from './model.ts';
+import type {Load, NumericField, Project} from './model.ts';
+import {catalogue,evaluate,metals,profiles} from './checks.ts';
+import './style.css';
+
+const fmt=(x:number|null,digits=2)=> x===null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:digits}).format(x);
+const partNames:Record<Part,string>={viga:'Viga',pilar:'Pilar',chapa:'Chapa',parafusos:'Parafusos',soldas:'Soldas'};
+const fields: Partial<Record<NumericField,[string,number]>>={
+  height:['Altura da chapa [mm]',1],width:['Largura da chapa [mm]',1],
+  thickness:['Espessura da chapa [mm]',.1],count:['Quantidade',1],gage:['Gabarito x [mm]',1],pitch:['Passo vertical [mm]',1],
+  gap:['Folga na face do pilar [mm]',1],offsetY:['Deslocamento transversal y [mm]',1],
+  offsetZ:['Deslocamento vertical z [mm]',1],weldLeg:['Perna do filete [mm]',.1],boltLength:['Comprimento sob cabeça [mm]',1],
+};
+type SolverCase = {size:number; nodes:number; elements:number; supports:number; loaded:number; quality:number;
+  rx:number; rz:number; moment:number; forceError:number; momentError:number; probe:number; peakStress:number;
+  peakElement:number; centroid:[number,number]; log:string; mesh:[number,number][][]};
+type SolverResult = {model:string;gmsh:string;ccx:string;cases:SolverCase[];relativeDisplacementChange:number;equilibrated:boolean;qualified:boolean};
+type Tab = 'componentes'|'esforços'|'verificações'|'MEF'|'memorial';
+const tabNames: Record<Tab,string> = {componentes:'Componentes',esforços:'Esforços',verificações:'Verificações',MEF:'MEF',memorial:'Memorial'};
+
+function exportJson(name:string,data:unknown) {
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));
+  const anchor=document.createElement('a');
+  anchor.href=url;anchor.download=name;anchor.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function MeshPreview({data}:{data:SolverCase}) {
+  const canvas=useRef<HTMLCanvasElement>(null);
+  useEffect(()=>{
+    const target=canvas.current!, ctx=target.getContext('2d');
+    if(!ctx)return;
+    const points=data.mesh.flat();
+    const width=Math.max(...points.map(v=>v[0]));
+    const semiHeight=Math.max(...points.map(v=>Math.abs(v[1])));
+    const scale=Math.min(205/width,200/(semiHeight*2));
+    ctx.clearRect(0,0,280,240);ctx.strokeStyle='#7596be';ctx.lineWidth=.55;
+    const xy=(point:number[])=>[45+point[0]*scale,120-point[1]*scale] as const;
+    ctx.beginPath();
+    for(const triangle of data.mesh){
+      ctx.moveTo(...xy(triangle[0]));for(const p of triangle.slice(1))ctx.lineTo(...xy(p));ctx.closePath();
+    }
+    ctx.stroke();
+    ctx.beginPath();ctx.strokeStyle='#283e68';ctx.lineWidth=3;
+    ctx.moveTo(...xy([0,-semiHeight]));ctx.lineTo(...xy([0,semiHeight]));ctx.stroke();
+    ctx.beginPath();ctx.fillStyle='#b44034';ctx.arc(...xy(data.centroid),4,0,2*Math.PI);ctx.fill();
+  },[data]);
+  return <canvas className="mesh" ref={canvas} width={280} height={240} role="img" aria-label="Malha da chapa. Traço escuro é a borda fixa. Ponto vermelho indica elemento de pico de von Mises."/>;
+}
+
+function App() {
+  const [project,setProject]=useState<Project>(()=>structuredClone(example));
+  const [part,setPart]=useState<Part>('chapa');
+  const [tab,setTab]=useState<Tab>('componentes');
+  const [menu,setMenu]=useState(false);
+  const [calculated,setCalculated]=useState<string|null>(null);
+  const [loadIndex,setLoadIndex]=useState(0);
+  const [fe,setFe]=useState<{key:string; data:SolverResult}|null>(null);
+  const [meshIndex,setMeshIndex]=useState(2);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  const [search,setSearch]=useState<ReturnType<typeof searchCounts>|null>(null);
+  const input=useRef<HTMLInputElement>(null);
+  const output=evaluate(project);
+  const key=JSON.stringify(project);
+  const feKey=JSON.stringify([project,loadIndex]);
+  const feCurrent=fe?.key===feKey;
+  const fresh=calculated===key;
+  const beam=profiles.find(p=>p.name===project.beam);
+  const column=profiles.find(p=>p.name===project.column);
+  const valid=!output.diagnostics.some(d=>d.level==='error') && !!beam && !!column;
+  const chosen=output.combinations[loadIndex];
+  const currentFe=feCurrent?fe.data:null;
+  const mesh=currentFe?.cases[meshIndex];
+  const peak=output.combinations.flatMap((combo,i)=>combo.checks.map(check=>({check,i})))
+    .filter(item=>item.check.ratio!==null).sort((a,b)=>(b.check.ratio??0)-(a.check.ratio??0))[0];
+
+  const edit=<K extends keyof Project>(field:K,value:Project[K])=>{
+    setProject(p=>({...p,[field]:value}));setMessage('');setSearch(null);
+  };
+  const editLoad=(patch:Partial<Load>)=>edit('loads',project.loads.map((load,i)=>i===loadIndex?{...load,...patch}:load));
+  const nextTab=(value:Tab)=>{setTab(value);setMessage('');};
+  const openPart=(value:Part)=>{setPart(value);nextTab('componentes');};
+  const loadExample=(count=3)=>{
+    setProject({...structuredClone(example),count,height:80+(count-1)*75});setLoadIndex(0);
+    setCalculated(null);setFe(null);setSearch(null);setMessage('');setMenu(false);
+  };
+  const num=(field:NumericField)=>{
+    const [label,step]=fields[field]!;
+    return <label key={field}>{label}<input type="number" value={project[field]} step={step}
+      onChange={e=>edit(field,e.currentTarget.value===''?0:e.currentTarget.valueAsNumber)}/></label>;
+  };
+  function profile(key:'beam'|'column'){
+    const p=key==='beam'?beam:column;
+    return <><label>Perfil W laminado<select aria-label={key==='beam'?'Perfil da viga':'Perfil do pilar'} value={project[key]} onChange={e=>edit(key,e.target.value)}>
+      {!p&&<option>{project[key]}</option>}
+      {profiles.map(row=><option key={row.name}>{row.name}</option>)}
+    </select></label>{p&&<p className="muted">d {p.d_mm} · b {p.bf_mm} · tʷ {p.tw_mm} · tᶠ {p.tf_mm} mm. <a href={catalogue.url}>Procedência</a></p>}</>;
+  }
+  async function runFE(){
+    if(!valid||loadIssue(chosen.load)) return;
+    setBusy(true);setMessage('');setFe(null);
+    try{
+      const {height,width,gage,pitch,count,thickness}=project;
+      const response=await fetch('/api/lchs/mesh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({height,width,gage,pitch,count,thickness,vz:chosen.load.Vz})});
+      const data=await response.json();
+      if(!response.ok || data.error) throw new Error(data.error??'Falha na execução.');
+      setFe({key:feKey,data:data as SolverResult});setMeshIndex(data.cases.length-1);
+    }catch(error){setMessage(error instanceof Error?error.message:'Erro no MEF.');}
+    finally{setBusy(false);}
+  }
+
+  const checks = fresh?chosen.checks:[];
+  const table = fresh?chosen.table:null;
+  return <><header className="top">
+    <div className="brand"><span className="brand-mark">CS</span><div><strong>Connect-Struct</strong><small>OpenStruct · Ligações de aço</small></div></div>
+    <div className="actions">
+      <button onClick={()=>setMenu(!menu)} aria-expanded={menu}>Biblioteca</button>
+      <button onClick={()=>input.current?.click()}>Abrir projeto</button>
+      <button onClick={()=>exportJson('connect-struct-lchs.json',project)}>Salvar JSON</button>
+      <input type="file" accept=".json,application/json" hidden ref={input} onChange={async e=>{
+        const file=e.target.files?.[0];e.target.value='';if(!file)return;
+        try{
+          if(file.size>250_000)throw new Error('O projeto excede 250 KB.');
+          const data=parseProject(JSON.parse(await file.text()));
+          setProject(data);setLoadIndex(0);setCalculated(null);setFe(null);setSearch(null);setMessage('');
+        }catch(error){setMessage(error instanceof Error?error.message:'Falha na leitura.');}
+      }}/>
+    </div>
+  </header><main>
+    <section className="title"><div><div className="eyebrow">CAPÍTULO 5 · GERDAU 2018</div><h1>LCHS · Chapa simples</h1>
+      <p>Viga laminada conectada à mesa do pilar por chapa simples e dois filetes.</p></div>
+      <div className="norm"><span>Edição de cálculo</span><strong>{manual.norm}</strong><span>Referência histórica</span></div>
+    </section>
+    {menu&&<section className="library card"><h2>Biblioteca paramétrica</h2>
+      <button onClick={()=>loadExample(3)}>Abrir exemplo da p. 96 · 3 parafusos</button>
+      <button onClick={()=>loadExample(2)}>Abrir variante da p. 101 · 2 parafusos</button>
+      <div className="family-list">{library.map(([id,label,ref])=><div key={id}><strong>{id}</strong><span>{label}</span><small>{ref} · {id==='LCHS'?'Cálculo parcial disponível':'Planejado'}</small></div>)}</div>
+      <p>{template.members}. {template.loads}. {template.status}.</p>
+      <p><a href={manual.url}>{template.reference}</a></p>
+    </section>}
+    {message&&<div className="notice error" role="alert">{message}</div>}
+    <div className="workspace">
+      <section className="card model-card">
+        <div className="card-heading"><h2>Montagem</h2><span className="pill">W laminado · 90°</span></div>
+        <Viewer project={project} beam={beam??profiles[0]} column={column??profiles[0]} selected={part} valid={valid} onSelect={openPart}/>
+        <div className="dimensions"><span>Chapa <strong>{fmt(project.height)} × {fmt(project.width)} × {fmt(project.thickness)} mm</strong></span>
+          <span>Linha de parafusos <strong>x = {fmt(project.gage)} mm</strong></span><span>Folga <strong>{fmt(project.gap)} mm</strong></span></div>
+      </section>
+      <section className="card details">
+        <div className="card-heading"><h2>Projeto</h2><span className="pill">{fresh?'Verificações atuais':calculated?'Resultados desatualizados':'Sem verificação'}</span></div>
+        <nav className="tabs" aria-label="Etapas">{(['componentes','esforços','verificações','MEF','memorial'] as Tab[]).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>nextTab(t)}>{tabNames[t]}</button>)}</nav>
+        <div className="panel">
+        {tab==='componentes'&&<>
+          <div className="part-select">{components.map(p=><button key={p} aria-pressed={part===p} onClick={()=>setPart(p)}>{partNames[p]}</button>)}</div>
+          <h3>{partNames[part]}</h3>
+          <div className="form-grid">
+          {part==='viga'&&<>{profile('beam')}{num('gap')}{num('offsetY')}{num('offsetZ')}
+            <label>Raio da raiz confirmado [mm]<input type="number" min="0" value={project.beamRoot??''} placeholder="Pendente"
+              onChange={e=>edit('beamRoot',e.target.value===''?null:e.target.valueAsNumber)}/></label></>}
+          {part==='pilar'&&<>{profile('column')}<p className="muted">Mesa frontal no plano x = 0. Resistência do suporte pendente.</p></>}
+          {part==='chapa'&&['height','width','thickness'].map(k=>num(k as NumericField))}
+          {part==='parafusos'&&<>{num('count')}{num('gage')}{num('pitch')}{num('boltLength')}
+            <label>Diâmetro nominal<select value={project.diameter} onChange={e=>edit('diameter',e.target.value as Project['diameter'])}>
+              {Object.keys(bolts).map(d=><option key={d}>{d}</option>)}</select></label>
+            <label>Furo padrão<input readOnly value={bolts[project.diameter].hole+' mm'}/></label>
+            <label className="toggle"><input type="checkbox" checked={project.washer} onChange={e=>edit('washer',e.target.checked)}/> Arruelas</label>
+            <p className="muted">ASTM A325N tipo 1, corte simples na rosca.</p></>}
+          {part==='soldas'&&<>{num('weldLeg')}<label>Garganta efetiva<input readOnly value={fmt(project.weldLeg/Math.SQRT2)+' mm'}/></label>
+            <p className="muted">Dois filetes E70XX em toda a altura da chapa. Soldas de penetração ainda indisponíveis.</p></>}
+          </div>
+        </>}
+        {tab!=='componentes'&&tab!=='memorial'&&<label>Combinação<select value={loadIndex} onChange={e=>setLoadIndex(Number(e.target.value))}>
+          {project.loads.map((load,index)=><option key={index} value={index}>{load.name||'Combinação sem nome'}</option>)}</select></label>}
+        {tab==='esforços'&&<>
+          <div className="row-tools"><button disabled={project.loads.length>=100} onClick={()=>{edit('loads',[...project.loads,{...example.loads[0], name:'Combinação '+(project.loads.length+1),Vz:0}]);setLoadIndex(project.loads.length);}}>Adicionar combinação</button>
+          <button disabled={project.loads.length<2} onClick={()=>{edit('loads',project.loads.filter((_,i)=>i!==loadIndex));setLoadIndex(0);}}>Remover</button></div>
+          <label>Identificação<input maxLength={120} value={chosen.load.name} onChange={e=>editLoad({name:e.target.value})}/></label>
+          <div className="form-grid load-grid">
+          {loadKeys.map((k,i)=><label key={k}>{k} [{i<3?'kN':'kN·m'}]<input type="number" step="any" value={chosen.load[k]} onChange={e=>editLoad({[k]:e.target.value===''?0:e.target.valueAsNumber})}/></label>)}
+          </div>
+          <label className="toggle"><input type="checkbox" checked={chosen.load.factored} onChange={e=>editLoad({factored:e.target.checked})}/> Já majorados para ELU</label>
+          <p>x da face do pilar em direção à viga; z para cima; y completa a base destra. Os eixos locais coincidem com os de projeto nesta disposição. Momentos pela regra da mão direita. Entrada no centro da linha de furos, no plano médio da chapa.</p>
+          <p>Na linha da solda: My = {fmt(chosen.atWeld.My)} kN·m. Transporte por r × F. A excentricidade transversal chapa–alma é desprezada, conforme p. 95.</p>
+          {chosen.issue&&<p className="notice">{chosen.issue}</p>}
+        </>}
+        {tab==='verificações'&&<>
+          <button className="primary" disabled={!valid} onClick={()=>setCalculated(key)}>Verificar todas as combinações</button>
+          {table&&<p className="notice">Tabela histórica, p. {table.page}: Vᵣd = {fmt(table.rd)} kN, utilização {fmt(table.ratio*100,1)}%. Verifique o suporte separadamente.</p>}
+          {fresh&&chosen.issue&&<p className="notice">{chosen.issue}</p>}
+          {fresh&&peak&&<p className="muted">Maior utilização calculada · {output.combinations[peak.i].load.name}: {peak.check.label}, {fmt((peak.check.ratio??0)*100,1)}%.</p>}
+          {checks.length>0&&<ChecksTable rows={checks}/>}
+          <details><summary>Busca assistida por quantidade</summary><p>Avalia de 2 a 6 parafusos. Preserva passo e bordas verticais ajustando a altura. Demais parâmetros fixos. Ordena pela menor quantidade.</p>
+           <button onClick={()=>setSearch(searchCounts(project))}>Comparar alternativas</button>
+           {search&&<ul>{search.map(c=><li key={c.project.count}>{c.project.count} parafusos · {c.status}{c.governing&&' · '+c.governing}
+             {c.eligible&&<button onClick={()=>{setProject(c.project);setSearch(null);}}>Aplicar</button>}</li>)}</ul>}
+          </details>
+        </>}
+        {tab==='MEF'&&<>
+          <p className="muted">Chapa elástica em tensão plana. Linha de solda idealizada como borda fixa. Carga repartida nos centros dos furos, como forças nodais. Sem furos físicos, contato, soldas, parafusos ou membros na malha.</p>
+          <button className="primary" disabled={busy||!valid||!!chosen.issue} onClick={runFE}>{busy?'Executando Gmsh e CalculiX…':'Executar três malhas'}</button>
+          {chosen.issue&&<p className="notice">{chosen.issue}</p>}
+          {fe&&!feCurrent&&<p className="notice">MEF desatualizado após alteração do projeto ou da combinação.</p>}
+          {currentFe&&mesh&&<>
+            <p>Gmsh {currentFe.gmsh} · CalculiX {currentFe.ccx.replace('This is Version ','')}. Equilíbrio {currentFe.equilibrated?'confirmado':'fora da tolerância'}.</p>
+            <p className="notice">{currentFe.qualified?'Critério numérico da sonda atingido':'Critério numérico da sonda não atingido'}. Variação nas duas malhas mais finas: {fmt(currentFe.relativeDisplacementChange*100,2)}% (limite 5%).</p>
+            <div className="table-wrap"><table><thead><tr><th>h [mm]</th><th>Triângulos</th><th>Qualidade mín.</th><th>uᶻ sonda [mm]</th><th>von Mises [MPa]</th></tr></thead><tbody>
+              {currentFe.cases.map((row,i)=><tr key={row.size}><td><button aria-pressed={i===meshIndex} onClick={()=>setMeshIndex(i)}>{row.size}</button></td><td>{row.elements}</td><td>{fmt(row.quality,3)}</td><td>{fmt(row.probe,5)}</td><td>{fmt(row.peakStress)}</td></tr>)}
+            </tbody></table></div>
+            <MeshPreview data={mesh}/>
+            <p className="muted">Reações Rₓ = {fmt(mesh.rx/1000)} kN, Rᶻ = {fmt(mesh.rz/1000)} kN, Mʸ = {fmt(mesh.moment/1e6)} kN·m. {mesh.supports} nós fixos (uₓ = uᶻ = 0) e {mesh.loaded} nós carregados em z.</p>
+            <p className="muted">Pico bruto no elemento {mesh.peakElement}, coordenadas aproximadas x/z = {mesh.centroid.map(x=>fmt(x,1)).join(' / ')} mm. Picos junto a forças pontuais e apoios podem divergir com o refinamento.</p>
+            <details><summary>Log dos executáveis</summary><pre>{mesh.log}</pre></details>
+            <button onClick={()=>exportJson('lchs-mef.json',currentFe)}>Exportar MEF e malhas</button>
+          </>}
+        </>}
+        {tab==='memorial'&&<>
+          <button className="primary" onClick={()=>window.print()}>Imprimir / salvar PDF</button>
+          <p className="muted">O memorial inclui os resultados calculados para a revisão atual do projeto.</p>
+          <Memo project={project} data={output} fresh={fresh} fe={currentFe} feLoad={chosen.load.name}/>
+        </>}
+        </div>
+      </section>
+    </div>
+    <section className="card diagnostics"><div className="card-heading"><h2>Validação geométrica e pendências</h2><span className="pill">{valid?'Pré-checagem geométrica concluída':'Geometria incompatível'}</span></div>
+      <ul>{output.diagnostics.map(d=><li key={d.text} className={d.level}>{d.text}</li>)}</ul>
+    </section>
+    <footer>{manual.title} · Caso estático histórico · Verificações parciais · <a href={manual.url}>Manual de referência</a></footer>
+  </main></>;
+}
+
+function ChecksTable({rows}:{rows:ReturnType<typeof evaluate>['combinations'][number]['checks']}){
+  return <div className="table-wrap"><table><thead><tr><th>Verificação</th><th>Sd</th><th>Rd</th><th>Uso</th><th>Estado</th></tr></thead>
+  <tbody>{rows.map(row=><tr key={row.id}><td><details><summary>{row.label}</summary><p>{row.method} {row.reference}.</p></details></td>
+    <td>{fmt(row.sd)} {row.unit}</td><td>{fmt(row.rd)}</td><td>{row.ratio===null?'—':fmt(row.ratio*100,1)+'%'}</td>
+    <td className={'state '+row.status}>{row.status}</td></tr>)}</tbody></table></div>;
+}
+function Memo({project,data,fresh,fe,feLoad}:{project:Project;data:ReturnType<typeof evaluate>;fresh:boolean;fe:SolverResult|null;feLoad:string}){
+  const line=(title:string,value:ReactNode)=><li><strong>{title} </strong>{value}</li>;
+  return <article className="memo"><h2>Memorial · LCHS</h2>
+    <ul>
+    {line('Referência',<a href={manual.url}>{template.reference}</a>)}
+    {line('Edição normativa',project.norm)}
+    {line('Perfis',project.beam+' / '+project.column+' · '+catalogue.source)}
+    {line('Chapa',project.height+' × '+project.width+' × '+project.thickness+' mm')}
+    {line('Parafusos',project.count+' × '+project.diameter+'″, furo '+bolts[project.diameter].hole+' mm, comprimento '+project.boltLength+' mm, '+(project.washer?'com':'sem')+' arruelas')}
+    {line('Soldas',`Dois filetes de ${fmt(project.weldLeg)} mm, garganta ${fmt(project.weldLeg/Math.SQRT2)} mm e extensão ${fmt(project.height)} mm por linha.`)}
+    {line('Disposição',`Passo ${project.pitch}; gabarito ${project.gage}; folga ${project.gap}; offsets y/z ${project.offsetY}/${project.offsetZ} mm. Raio da raiz da viga: ${project.beamRoot??'pendente'}.`)}
+    {line('Materiais',Object.values(metals).map(m=>m.label+' fu='+m.fu+' MPa'+('fy' in m?' fy='+m.fy+' MPa':'')).join(' · '))}
+    {line('Hipóteses',template.features.join(' · ')+'. x para a viga, z para cima, y completa a base destra. Esforços no centro do grupo e no plano da chapa. r = (gabarito, 0, 0) mm até a linha de ação a partir da solda.')}
+    </ul>
+    {data.combinations.map((combo,i)=><section key={i}><h3>{combo.load.name||'Combinação sem nome'}</h3>
+      <p>{loadKeys.map((k,j)=>k+' '+fmt(combo.load[k])+(j<3?' kN':' kN·m')).join(' · ')}. {combo.load.factored?'Esforços já majorados.':'Esforços não majorados.'} My transportado à solda = {fmt(combo.atWeld.My)} kN·m.</p>
+      {combo.issue&&<p>{combo.issue}</p>}
+      {fresh&&combo.table&&<p>Resistência histórica p. {combo.table.page} · {combo.table.rd} kN · {fmt(combo.table.ratio*100)}%.</p>}
+      {fresh&&combo.checks.length>0&&<>{<ChecksTable rows={combo.checks}/>}<ol className="print-references">{combo.checks.map(row=><li key={row.id}>{row.label}. {row.method} {row.reference}.</li>)}</ol></>}
+    </section>)}
+    {!fresh&&<p>Verificações pendentes para a revisão atual.</p>}
+    <h3>MEF</h3>
+    {fe?<><p>{feLoad} · Gmsh {fe.gmsh} · {fe.ccx} · {fe.model}</p>
+      <p>Equilíbrio {fe.equilibrated?'confirmado':'fora da tolerância'}. Variação da sonda {fmt(fe.relativeDisplacementChange*100)}%. Critério numérico {fe.qualified?'atingido':'não atingido'}.</p>
+      <ul>{fe.cases.map(c=><li key={c.size}>h {c.size} mm · {c.elements} elementos · qualidade mín. {fmt(c.quality,3)} · Rz {fmt(c.rz/1000)} kN · My {fmt(c.moment/1e6)} kN·m · uᶻ {fmt(c.probe,5)} mm · pico bruto {fmt(c.peakStress)} MPa no elemento {c.peakElement}, x/z {c.centroid.map(x=>fmt(x,1)).join('/')} mm.</li>)}</ul>
+    </>:<p>Sem MEF atual da combinação selecionada.</p>}
+    <h3>Pendências</h3><ul><li>Suporte, validação profissional e verificações fora de domínio.</li>{data.diagnostics.map(d=><li key={d.text}>{d.text}</li>)}</ul>
+  </article>;
+}
+function searchCounts(input:Project) {
+  const edge=(input.height-(input.count-1)*input.pitch)/2;
+  return [2,3,4,5,6].map(count=>{
+    const project={...input,count,height:2*edge+(count-1)*input.pitch};
+    const result=evaluate(project);
+    const eligible=!result.diagnostics.some(x=>x.level==='error')&&result.combinations.every(c=>!c.issue&&c.checks.some(row=>row.status==='atende')&&!c.checks.some(row=>row.status==='excede'));
+    const peak=result.combinations.flatMap(c=>c.checks.map(row=>({row,load:c.load.name})))
+      .filter(x=>x.row.ratio!==null).sort((a,b)=>(b.row.ratio??0)-(a.row.ratio??0))[0];
+    const governing=peak?`${peak.row.label} (${fmt((peak.row.ratio??0)*100,1)}%, ${peak.load})`:null;
+    return {project,eligible,governing,status:eligible?'atende às verificações calculadas; pendências permanecem':'incompatível ou excede verificação'};
+  });
+}
+
+createRoot(document.getElementById('root')!).render(<App/>);

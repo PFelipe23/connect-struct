@@ -1,0 +1,142 @@
+export const manual = {
+  title: 'Gerdau, Ligações para Estruturas de Aço, 7ª ed. (2018)',
+  url: 'https://gsn.gerdau.com/sites/gsn_gerdau/files/downloadable_files/Manual%20Liga%C3%A7%C3%B5es%20para%20Estruturas%20de%20A%C3%A7o.pdf',
+  norm: 'ABNT NBR 8800:2008',
+} as const;
+
+export const library = [
+  ['LCPP','Cantoneiras parafusadas','3, p. 19 ss.'],
+  ['LCSP','Cantoneiras soldadas e parafusadas','3, p. 19 ss.'],
+  ['LCHE','Chapa de extremidade','4, p. 65 ss.'],
+  ['LCHS','Chapa simples','5, pp. 95–102'],
+  ['LMPA','Chapa de cabeça assimétrica','6, p. 113 ss.'],
+  ['LMSS','Ligação soldada simétrica','7, p. 143 ss.'],
+  ['LT/LMTS','Perfis T laminados','8, p. 157 ss.'],
+  ['EP1/EP2','Emenda de pilar','9, p. 189 ss.'],
+  ['PBR/PBE','Base rotulada ou engastada','10–11, pp. 203 e 235 ss.'],
+] as const;
+
+export const template = {
+  id: 'LCHS', reference: 'Gerdau, 7ª ed. (2018), cap. 5, §§ 5.1–5.5, pp. 95–102',
+  norm: manual.norm, members: 'Viga W laminada horizontal a 90° da mesa de pilar W vertical',
+  materials: 'Chapa ASTM A36, perfis ASTM A572 Gr. 50, ASTM A325N tipo 1, E70XX',
+  loads: 'ELU estático. Apenas Vz < 0 na linha de parafusos e no plano médio da chapa',
+  status: 'Comparação histórica e verificações parciais. Modelo MEF didático da chapa',
+  features: ['Chapa com uma linha vertical de 2 a 6 furos padrão', 'Dois filetes de pernas iguais e extensão total',
+    'Rosca no plano de corte', 'Sem recorte, enrijecedor, atrito ou pré-tensão', 'Sem verificação do pilar'],
+} as const;
+
+export type Profile = {name: string; d_mm: number; bf_mm: number; tw_mm: number; tf_mm: number};
+export const loadKeys = ['N','Vy','Vz','Mt','My','Mz'] as const;
+export type LoadKey = typeof loadKeys[number];
+export type Load = Record<LoadKey,number> & {name: string; factored: boolean};
+export const bolts = {
+  '5/8': {d:16, hole:18, area:198},
+  '3/4': {d:19, hole:21, area:285},
+  '7/8': {d:22, hole:24, area:388},
+  '1': {d:25, hole:27, area:507},
+};
+export type Bolt = keyof typeof bolts;
+export type Project = {
+  version: 1; template: 'LCHS'; norm: typeof manual.norm;
+  beam: string; column: string; height: number; width: number; thickness: number;
+  count: number; diameter: Bolt; pitch: number; gage: number; gap: number;
+  offsetY: number; offsetZ: number; weldLeg: number; boltLength: number;
+  washer: boolean; beamRoot: number | null; loads: Load[];
+};
+
+export const example: Project = {
+  version:1, template:'LCHS', norm:manual.norm, beam:'W 310 x 21.0', column:'W 310 x 60.0 (H)',
+  height:230, width:115, thickness:6.3, count:3, diameter:'3/4', pitch:75, gage:75,
+  gap:10, offsetY:0, offsetZ:0, weldLeg:5, boltLength:50, washer:true, beamRoot:null,
+  loads:[{name:'ELU: 1,4 CP + 1,5 SC', factored:true, N:0, Vy:0, Vz:-102, Mt:0, My:0, Mz:0}],
+};
+
+const numericFields = ['height','width','thickness','count','pitch','gage','gap','offsetY','offsetZ','weldLeg','boltLength'] as const;
+export type NumericField = typeof numericFields[number];
+
+const inRange = (x: unknown, min: number, max: number): x is number =>
+  typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max;
+const object = (raw: unknown): raw is Record<string,unknown> =>
+  typeof raw === 'object' && raw !== null && !Array.isArray(raw);
+
+export function parseProject(raw: unknown): Project {
+  if (!object(raw) || raw.version !== 1 || raw.template !== 'LCHS' || raw.norm !== manual.norm ||
+    typeof raw.beam !== 'string' || typeof raw.column !== 'string' || typeof raw.washer !== 'boolean' ||
+    typeof raw.diameter !== 'string' || !Object.hasOwn(bolts, raw.diameter) ||
+    !numericFields.every(key => inRange(raw[key], -5000, 5000)) ||
+    !(raw.beamRoot === null || inRange(raw.beamRoot,0,100)) ||
+    !Array.isArray(raw.loads) || raw.loads.length < 1 || raw.loads.length > 100 ||
+    !raw.loads.every(load => object(load) && typeof load.name === 'string' && load.name.trim().length > 0 &&
+      load.name.length <= 120 && typeof load.factored === 'boolean' &&
+      loadKeys.every(key => inRange(load[key], -1e6, 1e6)))) {
+    throw new Error('Projeto incompatível. Confira versão, norma, unidades, perfil e valores finitos.');
+  }
+  return raw as Project;
+}
+
+export function beamLayout(p: Project, beam: Profile) {
+  return {
+    holeZ: Array.from({length: Math.min(6,Math.max(0,Math.trunc(p.count)))}, (_, i) => (i - (p.count - 1)/2)*p.pitch),
+    webY: p.offsetY,
+    plateY: p.offsetY + (beam.tw_mm + p.thickness)/2,
+    holeRadius: bolts[p.diameter].hole/2,
+    topEdge: (p.height - (p.count-1)*p.pitch)/2,
+  };
+}
+
+export type Diagnostic = {level:'error'|'pending'|'note'; text:string};
+export function geometry(p: Project, beam?: Profile, column?: Profile): Diagnostic[] {
+  const issues: Diagnostic[] = [];
+  const require = (condition: boolean, text: string) => {
+    if (!condition) issues.push({level:'error', text});
+  };
+  if (!beam || !column) return [{level:'error',text:'Perfil ausente no catálogo W laminado.'}];
+  require(numericFields.every(key => inRange(p[key],-5000,5000)), 'Valores geométricos devem ser finitos e estar entre -5000 e 5000.');
+  const {d,hole} = bolts[p.diameter];
+  const layout = beamLayout(p,beam);
+  const plateEdge = Math.min(layout.topEdge, p.width-p.gage);
+  const tip = p.gage-p.gap;
+  const straightHalf = beam.d_mm/2-beam.tf_mm-(p.beamRoot ?? 0);
+  require(Number.isInteger(p.count) && p.count >= 2 && p.count <= 6, 'A linha deve ter de 2 a 6 parafusos.');
+  require(p.pitch >= 3*d, 'Passo inferior a 3 diâmetros nominais (limite do modelo).');
+  require(p.gap >= 10 && tip >= 1.5*d && plateEdge >= 1.5*d, 'Folga < 10 mm ou distância de centro a borda < 1,5 diâmetro.');
+  require(p.thickness >= Math.max(p.height/64,p.count===6?8:6.3) && p.thickness <= d/2+2,
+    'Espessura fora dos limites de flexibilidade/estabilidade das pp. 95 e 99.');
+  require(p.height/2 < straightHalf, 'A chapa invade a mesa ou a região da raiz da viga. Recortes não são suportados.');
+  require((p.count-1)*p.pitch/2 + 0.9*d < straightHalf, 'Envelope preliminar da ferramenta interfere com a mesa da viga.');
+  require(p.gage-p.gap >= hole/2 && p.gage >= 0.9*d, 'Furo ou ferramenta interfere com a extremidade da viga ou com o pilar.');
+  require(p.weldLeg > 0 && p.weldLeg <= Math.min(column.tf_mm,p.thickness), 'Perna do filete excede a menor espessura unida ou não é positiva.');
+  require(Math.abs(layout.plateY) + p.thickness/2 + Math.max(p.weldLeg, 0.9*d) <= column.bf_mm/2,
+    'Chapa, solda ou envelope da ferramenta excede a largura da mesa do pilar.');
+  const grip = p.thickness + beam.tw_mm + (p.washer?6:0);
+  require(p.boltLength >= grip+d && p.boltLength <= 4*d+grip,
+    'Comprimento fora do intervalo geométrico preliminar para pega, porca e projeção.');
+  if (p.height <= 2*p.gage) issues.push({level:'note',text:'Altura ≤ 2 × gabarito. A p. 95 orienta exceder esse valor sempre que possível.'});
+  if (p.beamRoot === null) issues.push({level:'pending',text:'Raio da raiz da viga ausente no catálogo. Confirme folga junto à raiz com o fornecedor.'});
+  issues.push({level:'pending',text:'Confirme ferramenta, arruelas, comprimento roscado, projeção e limites construtivos da solda a partir dos componentes reais.'});
+  return issues;
+}
+
+export function loadIssue(load: Load): string | null {
+  if (!load.factored) return 'Informe esforços de cálculo já majorados. O programa não aplica coeficientes.';
+  if (load.Vz >= 0 || loadKeys.some(key => key !== 'Vz' && load[key] !== 0)) {
+    return 'Domínio: somente Vz negativo. Os demais esforços simultâneos ficam pendentes.';
+  }
+  return null;
+}
+
+/** Transporta o torsor de P a O. r = O→P (mm); forças kN; momentos kN·m. */
+export function transport(load: Load, [x,y,z]: readonly [number,number,number]) {
+  return {
+    ...load, Mt:load.Mt+(y*load.Vz-z*load.Vy)/1000,
+    My:load.My+(z*load.N-x*load.Vz)/1000,
+    Mz:load.Mz+(x*load.Vy-y*load.N)/1000,
+  };
+}
+
+export function historicalMatch(p: Project): number | null {
+  return /^W 310 x /.test(p.beam) && p.diameter === '3/4' && p.thickness === 6.3 && p.gage === 75 &&
+    p.pitch === 75 && p.gap === 10 && p.width === 115 && p.weldLeg === 5 &&
+    p.height === 80+(p.count-1)*75 && (p.count === 2 || p.count === 3) ? (p.count === 2 ? 60 : 120) : null;
+}

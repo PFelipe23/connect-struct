@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "template": "LCHS",
+  "norm": "ABNT NBR 8800:2008",
+  "beam": "W 310 x 21.0",
+  "column": "W 310 x 60.0 (H)",
+  "height": 155,
+  "width": 115,
+  "thickness": 6.3,
+  "count": 2,
+  "diameter": "3/4",
+  "pitch": 75,
+  "gage": 75,
+  "gap": 10,
+  "offsetY": 0,
+  "offsetZ": 0,
+  "weldLeg": 5,
+  "boltLength": 50,
+  "washer": true,
+  "beamRoot": null,
+  "loads": [
+    {
+      "name": "ELU: 1,4 CP + 1,5 SC",
+      "factored": true,
+      "N": 0,
+      "Vy": 0,
+      "Vz": -102,
+      "Mt": 0,
+      "My": 0,
+      "Mz": 0
+    }
+  ]
+}

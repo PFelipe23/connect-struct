@@ -6,6 +6,7 @@ import type {Load, NumericField, Project} from './model.ts';
 import {columnSegment} from './model.ts';
 import {catalogue,evaluate,metals,profiles} from './checks.ts';
 import './style.css';
+import {lchsMefInputIssue} from './lchs-mef.ts';
 
 const fmt=(x:number|null,digits=2)=> x===null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:digits}).format(x);
 const partNames:Record<Part,string>={viga:'Viga',pilar:'Pilar',chapa:'Chapa',parafusos:'Parafusos',soldas:'Soldas'};
@@ -74,6 +75,10 @@ function App() {
   const pillarSegment=beam&&column?columnSegment(project,beam,column):null;
   const valid=!output.diagnostics.some(d=>d.level==='error') && !!beam && !!column;
   const chosen=output.combinations[loadIndex];
+  const {height,width,gage,pitch,count,thickness}=project;
+  const mefInput={height,width,gage,pitch,count,thickness,vz:chosen.load.Vz};
+  const mefIssue=loadIssue(chosen.load)??lchsMefInputIssue(mefInput);
+  const mefRestriction=!valid?'Corrija a geometria antes de executar o MEF.':mefIssue;
   const currentFe=feCurrent?fe.data:null;
   const mesh=currentFe?.cases[meshIndex];
   const peak=output.combinations.flatMap((combo,i)=>combo.checks.map(check=>({check,i})))
@@ -112,11 +117,10 @@ function App() {
     </select></label>{p&&<p className="muted">d {p.d_mm} · b {p.bf_mm} · tʷ {p.tw_mm} · tᶠ {p.tf_mm} mm. <a href={catalogue.url}>Procedência</a></p>}</>;
   }
   async function runFE(){
-    if(!valid||loadIssue(chosen.load)) return;
+    if(busy||mefRestriction) return;
     setBusy(true);setMessage('');setFe(null);
     try{
-      const {height,width,gage,pitch,count,thickness}=project;
-      const response=await fetch('/api/lchs/mesh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({height,width,gage,pitch,count,thickness,vz:chosen.load.Vz})});
+      const response=await fetch('/api/lchs/mesh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mefInput)});
       const data=await response.json();
       if(!response.ok || data.error) throw new Error(data.error??'Falha na execução.');
       setFe({key:feKey,data:data as SolverResult});setMeshIndex(data.cases.length-1);
@@ -228,8 +232,9 @@ function App() {
         </>}
         {tab==='MEF'&&<>
           <p className="muted">Chapa elástica em tensão plana. Linha de solda idealizada como borda fixa. Carga repartida nos centros dos furos, como forças nodais. Sem furos físicos, contato, soldas, parafusos ou membros na malha.</p>
-          <button className="primary" disabled={busy||!valid||!!chosen.issue} onClick={runFE}>{busy?'Executando Gmsh e CalculiX…':'Executar três malhas'}</button>
-          {chosen.issue&&<p className="notice">{chosen.issue}</p>}
+          <button className="primary" disabled={busy||!!mefRestriction} aria-describedby={mefRestriction?'lchs-mef-restriction':undefined}
+            onClick={runFE}>{busy?'Executando Gmsh e CalculiX…':'Executar três malhas'}</button>
+          {mefRestriction&&<p id="lchs-mef-restriction" className="notice" role="status">{mefRestriction}</p>}
           {fe&&!feCurrent&&<p className="notice">MEF desatualizado após alteração do projeto ou da combinação.</p>}
           {currentFe&&mesh&&<>
             <p>Gmsh {currentFe.gmsh} · CalculiX {currentFe.ccx.replace('This is Version ','')}. Equilíbrio {currentFe.equilibrated?'confirmado':'fora da tolerância'}.</p>

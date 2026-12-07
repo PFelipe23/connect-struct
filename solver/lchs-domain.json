@@ -1,0 +1,16 @@
+{
+  "fields": {
+    "width": {"label": "Largura da chapa", "unit": "mm", "min": 30, "max": 400},
+    "height": {"label": "Altura da chapa", "unit": "mm", "min": 70, "max": 600},
+    "gage": {"label": "Gabarito x", "unit": "mm", "min": 15, "max": 350},
+    "pitch": {"label": "Passo vertical", "unit": "mm", "min": 30, "max": 120},
+    "count": {"label": "Quantidade de parafusos", "unit": "", "min": 2, "max": 6, "integer": true},
+    "thickness": {"label": "Espessura da chapa", "unit": "mm", "min": 6.3, "max": 15},
+    "vz": {"label": "Cortante Vz", "unit": "kN", "min": -2000, "max": -0.001}
+  },
+  "messages": {
+    "shape": "Parâmetros de MEF incompatíveis.",
+    "gage": "No MEF, a linha de carga deve estar dentro da largura da chapa.",
+    "rows": "No MEF, o centro do primeiro e do último furo deve ficar dentro da altura da chapa."
+  }
+}

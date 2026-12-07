@@ -43,6 +43,8 @@ Memória independente do caso de três parafusos: Ab = 285 mm² e c = 1,75, ent�
 
 ## Caso MEF executado e limites
 
+A interface e o solver usam o contrato `solver/lchs-domain.json` para os limites do modelo MEF da chapa. A largura admissível vai de 30 a 400 mm, inclusive. A linha de carga deve ficar dentro da largura, e os centros dos furos extremos devem ficar dentro da altura. O painel informa a restrição antes da execução. Esses critérios operacionais são independentes do domínio das verificações analíticas.
+
 O modelo usa a mesma altura, largura, espessura, passo, excentricidade e cortante da entrada paramétrica. O OCC do Gmsh gera a superfície média retangular no plano x–z. A borda x=0 restringe uₓ e uᶻ e idealiza um suporte perfeitamente rígido. Os centros dos furos são pontos incorporados à malha, com Vz/n aplicado no nó associado. Triângulos MSH 2.2 são mapeados para CPS3 do CalculiX. E = 200.000 MPa e ν = 0,3. Sem trecho de barra, furos físicos, contatos, elementos de parafuso, solda explícita, plasticidade, pré-tensão, atrito ou grandes deslocamentos. Esse submodelo permite verificar transferência, equilíbrio e resposta elástica da chapa. Não estima resistência de nenhum componente, rigidez rotacional global ou força real em parafuso.
 
 Gmsh 4.15.2 / CalculiX 2.20, caso de 102 kN:

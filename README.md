@@ -33,6 +33,8 @@ O Connect-Struct começou como aplicativo independente. O portal [OpenStruct](ht
 
 Leia [fundamentação, resultados e limites](docs/LCHS.md) e [licenças e ferramentas](docs/FERRAMENTAS.md).
 
+Consulte também a [arquitetura proposta para relatórios](docs/RELATORIOS.md) e o [histórico de renders antes e depois](docs/renders/README.md).
+
 ```sh
 npm test
 npm run build

@@ -1,0 +1,61 @@
+name: Renders antes e depois
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'solver/**'
+      - 'examples/**'
+      - 'index.html'
+      - 'package*.json'
+      - 'vite.config.ts'
+      - 'scripts/capturar-renders.py'
+      - '.github/workflows/renders.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'solver/**'
+      - 'examples/**'
+      - 'index.html'
+      - 'package*.json'
+      - 'vite.config.ts'
+      - 'scripts/capturar-renders.py'
+      - '.github/workflows/renders.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  comparacao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      REVISAO_ANTERIOR: ${{ github.event.pull_request.base.sha || github.event.before }}
+      REVISAO_POSTERIOR: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Instalar Chromium do Playwright
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+      - name: Capturar o mesmo cenário nas duas revisões
+        run: |
+          python scripts/capturar-renders.py \
+            --antes "$REVISAO_ANTERIOR" --depois "$REVISAO_POSTERIOR" \
+            --saida "$RUNNER_TEMP/connect-struct-renders"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connect-struct-antes-e-depois
+          path: ${{ runner.temp }}/connect-struct-renders
+          if-no-files-found: error

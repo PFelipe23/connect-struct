@@ -1,0 +1,16 @@
+{
+  "cenario": "memorial",
+  "revisoes": {
+    "antes": "c72a47f057dee83315fb9772f025e05a3a12079c",
+    "depois": "d71e38d11a65549d597907d623ea9be782465525"
+  },
+  "viewport_css_px": {
+    "width": 1360,
+    "height": 900
+  },
+  "escala_de_pixels": 1,
+  "idioma": "pt-BR",
+  "fuso": "UTC",
+  "chromium": "156.0.8078.79",
+  "playwright": "1.62.0"
+}

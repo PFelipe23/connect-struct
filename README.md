@@ -2,6 +2,8 @@
 
 Biblioteca paramétrica de ligações de aço do ecossistema OpenStruct. A versão 0.1 implementa a primeira família LCHS: viga W laminada ligada à mesa de um pilar W por chapa vertical simples, soldada com dois filetes e parafusada à alma da viga. As verificações são parciais e usam uma referência histórica. O programa não emite aprovação global da ligação.
 
+Para a evolução do cálculo, veja o [estudo de implementação normativa](docs/NORMAS.md).
+
 ## Executar
 
 Requer Node.js 24 LTS e npm. Para o MEF, instale Python 3.10+, Gmsh e CalculiX. Os comandos `gmsh` e `ccx` devem estar no PATH usado para iniciar a aplicação; `CONNECT_PYTHON` pode apontar para outro interpretador. Versões ensaiadas no Linux: Gmsh 4.15.2 e CalculiX 2.20. Um pacote Gmsh instalado via Python precisa também das bibliotecas de sistema exigidas pela distribuição. O aplicativo não instala os executáveis.

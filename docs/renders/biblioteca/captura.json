@@ -1,0 +1,27 @@
+{
+  "cenario": "Biblioteca aberta e montagens padrão",
+  "revisoes": {
+    "antes": "d71e38d11a65549d597907d623ea9be782465525",
+    "depois": "5fbded4f64233bae7b0c64efab2079a0edb11711"
+  },
+  "viewport_css_px": {
+    "width": 1360,
+    "height": 900
+  },
+  "idioma": "pt-BR",
+  "chromium": "Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)",
+  "imagens": {
+    "biblioteca-antes.png": {
+      "largura": 1280,
+      "altura": 546
+    },
+    "biblioteca-depois.png": {
+      "largura": 1280,
+      "altura": 427
+    },
+    "montagens-3d.png": {
+      "largura": 1560,
+      "altura": 1173
+    }
+  }
+}

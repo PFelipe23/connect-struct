@@ -6,18 +6,6 @@ export const manual = {
   norm: 'ABNT NBR 8800:2008',
 } as const;
 
-export const library = [
-  ['LCPP','Cantoneiras parafusadas','3, p. 19 ss.'],
-  ['LCSP','Cantoneiras soldadas e parafusadas','3, p. 19 ss.'],
-  ['LCHE','Chapa de extremidade','4, p. 65 ss.'],
-  ['LCHS','Chapa simples','5, pp. 95–102'],
-  ['LMPA','Chapa de cabeça assimétrica','6, p. 113 ss.'],
-  ['LMSS','Ligação soldada simétrica','7, p. 143 ss.'],
-  ['LT/LMTS','Perfis T laminados','8, p. 157 ss.'],
-  ['EP1/EP2','Emenda de pilar','9, p. 189 ss.'],
-  ['PBR/PBE','Base rotulada ou engastada','10–11, pp. 203 e 235 ss.'],
-] as const;
-
 export const template = {
   id: 'LCHS', reference: 'Gerdau, 7ª ed. (2018), cap. 5, §§ 5.1–5.5, pp. 95–102',
   norm: manual.norm, members: 'Viga W laminada horizontal a 90° da mesa de pilar W vertical',

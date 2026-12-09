@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "template": "PBE",
+  "norm": "ABNT NBR 8800:2024, Versão Corrigida 2025",
+  "primary": "W 250 x 73.0 (H)",
+  "secondary": null,
+  "donor": null,
+  "diameter": "1",
+  "parameters": {
+    "blockX": 650,
+    "blockY": 620,
+    "blockHeight": 550,
+    "embedment": 430,
+    "grout": 40,
+    "fck": 20,
+    "width": 360,
+    "length": 480,
+    "thickness": 40,
+    "anchorX": 360,
+    "anchorY": 180,
+    "weld": 8
+  },
+  "loadOffset": 0,
+  "loads": [
+    {
+      "name": "ELU · Compressão e momento",
+      "factored": true,
+      "N": -1900,
+      "Vy": 0,
+      "Vz": 0,
+      "Mt": 0,
+      "My": 45,
+      "Mz": 0
+    }
+  ]
+}

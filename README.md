@@ -17,7 +17,7 @@ npm run dev
 
 Abra o endereço local mostrado pelo Vite. A vista tridimensional requer WebGL. Para conferir o build local, use `npm run build` e `npm run preview`. Os dois modos servem o cálculo MEF localmente pelo mesmo endpoint. Hospedar apenas a pasta `dist` permite usar o editor e as verificações analíticas, mas exige um serviço de solver compatível para o MEF. O middleware foi feito para execução local, com uma análise de cada vez.
 
-1. Abra **Biblioteca** e selecione o exemplo de três parafusos, ou use **Abrir projeto** com [o JSON salvo](examples/lchs-w310-3-parafusos.json). A tabela de duas unidades também tem [projeto próprio](examples/lchs-w310-2-parafusos.json).
+1. Abra **Biblioteca** para escolher uma [família de conexão](docs/CONEXOES.md). Para o fluxo analítico e MEF da LCHS, selecione o exemplo de três parafusos ou abra [o JSON salvo](examples/lchs-w310-3-parafusos.json). A variante de dois parafusos tem [projeto próprio](examples/lchs-w310-2-parafusos.json).
 2. Clique em uma peça na vista ou na legenda e ajuste o painel **Componentes**. Use o mouse para órbita e zoom. Transparência, corte, isolamento e vista explodida são recursos de inspeção.
 3. Confira **Esforços** e as combinações simultâneas. Informe esforços de cálculo já majorados. Em **Verificações**, execute o cálculo ou compare quantidades discretas de parafusos.
 4. Em **MEF**, escolha uma combinação e execute as três malhas. Clique no tamanho da malha para vê-la. O JSON exportado inclui malhas, logs e resultados.

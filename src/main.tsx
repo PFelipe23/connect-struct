@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Viewer,type Part,components} from './Viewer.tsx';
-import {bolts,example,library,loadIssue,loadKeys,loadValueLimit,manual,parseProject,template} from './model.ts';
+import {bolts,example,loadIssue,loadKeys,loadValueLimit,manual,parseProject,template} from './model.ts';
 import type {Load, NumericField, Project} from './model.ts';
 import {beamRootIssue,columnSegment} from './model.ts';
 import {catalogue,evaluate,metals,profiles} from './checks.ts';
@@ -9,6 +9,9 @@ import './style.css';
 import {lchsMefInputIssue} from './lchs-mef.ts';
 
 import {summarizeVerification,verificationLabels} from './check-summary.ts';
+import {familyIds,newFamilyProject,parseFamilyProject,templateFor} from './connection-library.ts';
+import type {FamilyId,FamilyProject} from './connection-library.ts';
+import {FamilyWorkspace} from './FamilyWorkspace.tsx';
 
 const fmt=(x:number|null,digits=2)=> x===null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:digits}).format(x);
 const partNames:Record<Part,string>={viga:'Viga',pilar:'Pilar',chapa:'Chapa',parafusos:'Parafusos',soldas:'Soldas'};
@@ -56,6 +59,8 @@ function MeshPreview({data}:{data:SolverCase}) {
 
 function App() {
   const [project,setProject]=useState<Project>(()=>structuredClone(example));
+  const [family,setFamily]=useState<FamilyProject|null>(null);
+  const [familyRevision,setFamilyRevision]=useState(0);
   const [part,setPart]=useState<Part>('chapa');
   const [tab,setTab]=useState<Tab>('componentes');
   const [menu,setMenu]=useState(false);
@@ -92,7 +97,11 @@ function App() {
   const editLoad=(patch:Partial<Load>)=>edit('loads',project.loads.map((load,i)=>i===loadIndex?{...load,...patch}:load));
   const nextTab=(value:Tab)=>{setTab(value);setMessage('');};
   const openPart=(value:Part)=>{setPart(value);nextTab('componentes');};
+  const openFamily=(id:FamilyId)=>{
+    setFamily(newFamilyProject(id));setFamilyRevision(n=>n+1);setMenu(false);setMessage('');
+  };
   const loadExample=(count=3)=>{
+    setFamily(null);
     setProject({...structuredClone(example),count,height:80+(count-1)*75});setLoadIndex(0);
     setCalculated(null);setFe(null);setSearch(null);setMessage('');setMenu(false);
   };
@@ -138,6 +147,11 @@ function App() {
       <button onClick={()=>setMenu(!menu)} aria-expanded={menu}>Biblioteca</button>
       <button onClick={()=>input.current?.click()}>Abrir projeto</button>
       <button onClick={()=>{
+        if(family){
+          try {exportJson(`connect-struct-${family.template.toLowerCase()}.json`,parseFamilyProject(family));setMessage('');}
+          catch(error){setMessage(error instanceof Error?error.message:'Falha ao salvar o projeto.');}
+          return;
+        }
         const invalidLoad=output.combinations.find(combo=>combo.inputIssues.length>0);
         if(rootIssue) setMessage(rootIssue);
         else if(invalidLoad?.issue) setMessage(invalidLoad.issue);
@@ -147,24 +161,37 @@ function App() {
         const file=e.target.files?.[0];e.target.value='';if(!file)return;
         try{
           if(file.size>250_000)throw new Error('O projeto excede 250 KB.');
-          const data=parseProject(JSON.parse(await file.text()));
-          setProject(data);setLoadIndex(0);setCalculated(null);setFe(null);setSearch(null);setMessage('');
+          const raw:unknown=JSON.parse(await file.text());
+          if(raw&&typeof raw==='object'&&'version' in raw&&raw.version===2){
+            setFamily(parseFamilyProject(raw));setFamilyRevision(n=>n+1);
+          }else{
+            setProject(parseProject(raw));setFamily(null);setLoadIndex(0);setCalculated(null);setFe(null);setSearch(null);
+          }
+          setMessage('');setMenu(false);
         }catch(error){setMessage(error instanceof Error?error.message:'Falha na leitura.');}
       }}/>
     </div>
   </header><main>
+    {menu&&<section className="library card"><h2>Biblioteca paramétrica</h2>
+      <div className="row-tools">
+        <button onClick={()=>loadExample(3)}>Abrir exemplo da p. 96 · 3 parafusos</button>
+        <button onClick={()=>loadExample(2)}>Abrir variante da p. 101 · 2 parafusos</button>
+        {family&&<button onClick={()=>{setFamily(null);setMenu(false);setMessage('');}}>Retornar ao projeto LCHS</button>}
+      </div>
+      <div className="family-list">{familyIds.map(id=>{
+        const item=templateFor(id);
+        return <button className="family-option" key={id} onClick={()=>openFamily(id)} aria-label={`Abrir ${id}`}>
+          <strong>{id}</strong><span>{item.label}</span><small>Montagem 3D · cálculo pendente</small>
+        </button>;
+      })}</div>
+      <p><a href={manual.url}>Manual de referência das famílias</a></p>
+    </section>}
+    {message&&<div className="notice error" role="alert">{message}</div>}
+    {family?<FamilyWorkspace key={familyRevision} project={family} onChange={value=>{setFamily(value);setMessage('');}}/>:<>
     <section className="title"><div><div className="eyebrow">CAPÍTULO 5 · GERDAU 2018</div><h1>LCHS · Chapa simples</h1>
       <p>Viga laminada conectada à mesa do pilar por chapa simples e dois filetes.</p></div>
       <div className="norm"><span>Edição de cálculo</span><strong>{manual.norm}</strong><span>Referência histórica</span></div>
     </section>
-    {menu&&<section className="library card"><h2>Biblioteca paramétrica</h2>
-      <button onClick={()=>loadExample(3)}>Abrir exemplo da p. 96 · 3 parafusos</button>
-      <button onClick={()=>loadExample(2)}>Abrir variante da p. 101 · 2 parafusos</button>
-      <div className="family-list">{library.map(([id,label,ref])=><div key={id}><strong>{id}</strong><span>{label}</span><small>{ref} · {id==='LCHS'?'Cálculo parcial disponível':'Planejado'}</small></div>)}</div>
-      <p>{template.members}. {template.loads}. {template.status}.</p>
-      <p><a href={manual.url}>{template.reference}</a></p>
-    </section>}
-    {message&&<div className="notice error" role="alert">{message}</div>}
     <div className="workspace">
       <section className="card model-card">
         <div className="card-heading"><h2>Montagem</h2><span className="pill">W laminado · 90°</span></div>
@@ -276,6 +303,7 @@ function App() {
       <ul>{output.diagnostics.map(d=><li key={d.text} className={d.level}>{d.text}</li>)}</ul>
     </section>
     <footer>{manual.title} · Caso estático histórico · Verificações parciais · <a href={manual.url}>Manual de referência</a></footer>
+    </>}
   </main></>;
 }
 

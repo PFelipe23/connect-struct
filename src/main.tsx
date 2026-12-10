@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Viewer,type Part,components} from './Viewer.tsx';
-import {bolts,example,loadIssue,loadKeys,loadValueLimit,manual,parseProject,template} from './model.ts';
+import {bolts,example,loadIssue,loadKeys,loadValueLimit,manual,numericFieldLabels,template} from './model.ts';
 import type {Load, NumericField, Project} from './model.ts';
 import {beamRootIssue,columnSegment} from './model.ts';
 import {catalogue,evaluate,metals,profiles} from './checks.ts';
@@ -9,18 +9,13 @@ import './style.css';
 import {lchsMefInputIssue} from './lchs-mef.ts';
 
 import {summarizeVerification,verificationLabels} from './check-summary.ts';
-import {familyIds,newFamilyProject,parseFamilyProject,templateFor} from './connection-library.ts';
+import {familyIds,newFamilyProject,templateFor} from './connection-library.ts';
 import type {FamilyId,FamilyProject} from './connection-library.ts';
 import {FamilyWorkspace} from './FamilyWorkspace.tsx';
+import {createProjectFile,readProjectFile} from './project-file.ts';
 
 const fmt=(x:number|null,digits=2)=> x===null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:digits}).format(x);
 const partNames:Record<Part,string>={viga:'Viga',pilar:'Pilar',chapa:'Chapa',parafusos:'Parafusos',soldas:'Soldas'};
-const fields: Partial<Record<NumericField,[string,number]>>={
-  height:['Altura da chapa [mm]',1],width:['Largura da chapa [mm]',1],
-  thickness:['Espessura da chapa [mm]',.1],count:['Quantidade',1],gage:['Gabarito x [mm]',1],pitch:['Passo vertical [mm]',1],
-  gap:['Folga na face do pilar [mm]',1],offsetY:['Deslocamento transversal y [mm]',1],
-  offsetZ:['Deslocamento vertical z [mm]',1],weldLeg:['Perna do filete [mm]',.1],boltLength:['Comprimento sob cabeça [mm]',1],
-};
 type SolverCase = {size:number; nodes:number; elements:number; supports:number; loaded:number; quality:number;
   rx:number; rz:number; moment:number; forceError:number; momentError:number; probe:number; peakStress:number;
   peakElement:number; centroid:[number,number]; log:string; mesh:[number,number][][]};
@@ -28,8 +23,8 @@ type SolverResult = {model:string;gmsh:string;ccx:string;cases:SolverCase[];rela
 type Tab = 'componentes'|'esforços'|'verificações'|'MEF'|'memorial';
 const tabNames: Record<Tab,string> = {componentes:'Componentes',esforços:'Esforços',verificações:'Verificações',MEF:'MEF',memorial:'Memorial'};
 
-function exportJson(name:string,data:unknown) {
-  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));
+function downloadFile(name:string,file:Blob) {
+  const url=URL.createObjectURL(file);
   const anchor=document.createElement('a');
   anchor.href=url;anchor.download=name;anchor.click();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
@@ -72,6 +67,7 @@ function App() {
   const [message,setMessage]=useState('');
   const [search,setSearch]=useState<ReturnType<typeof searchCounts>|null>(null);
   const input=useRef<HTMLInputElement>(null);
+  const importRevision=useRef(0);
   const output=evaluate(project);
   const key=JSON.stringify(project);
   const feKey=JSON.stringify([project,loadIndex]);
@@ -106,7 +102,8 @@ function App() {
     setCalculated(null);setFe(null);setSearch(null);setMessage('');setMenu(false);
   };
   const num=(field:NumericField)=>{
-    const [label,step]=fields[field]!;
+    const label=numericFieldLabels[field];
+    const step=field==='thickness'||field==='weldLeg' ? .1 : 1;
     const segment=field==='offsetZ'?pillarSegment:null;
     const limit=segment && segment.maxOffset>=0?segment.maxOffset:undefined;
     return <div key={field}>
@@ -147,28 +144,29 @@ function App() {
       <button onClick={()=>setMenu(!menu)} aria-expanded={menu}>Biblioteca</button>
       <button onClick={()=>input.current?.click()}>Abrir projeto</button>
       <button onClick={()=>{
-        if(family){
-          try {exportJson(`connect-struct-${family.template.toLowerCase()}.json`,parseFamilyProject(family));setMessage('');}
-          catch(error){setMessage(error instanceof Error?error.message:'Falha ao salvar o projeto.');}
-          return;
+        try{
+          const active=family??project;
+          downloadFile(`connect-struct-${active.template.toLowerCase()}.json`,createProjectFile(active));
+          setMessage('');
+        }catch(error){
+          setMessage(error instanceof Error?error.message:'Falha ao salvar o projeto.');
         }
-        const invalidLoad=output.combinations.find(combo=>combo.inputIssues.length>0);
-        if(rootIssue) setMessage(rootIssue);
-        else if(invalidLoad?.issue) setMessage(invalidLoad.issue);
-        else exportJson('connect-struct-lchs.json',project);
       }}>Salvar JSON</button>
       <input type="file" accept=".json,application/json" hidden ref={input} onChange={async e=>{
         const file=e.target.files?.[0];e.target.value='';if(!file)return;
+        const revision=++importRevision.current;
         try{
-          if(file.size>250_000)throw new Error('O projeto excede 250 KB.');
-          const raw:unknown=JSON.parse(await file.text());
-          if(raw&&typeof raw==='object'&&'version' in raw&&raw.version===2){
-            setFamily(parseFamilyProject(raw));setFamilyRevision(n=>n+1);
+          const loaded=await readProjectFile(file);
+          if(revision!==importRevision.current)return;
+          if(loaded.version===2){
+            setFamily(loaded);setFamilyRevision(n=>n+1);
           }else{
-            setProject(parseProject(raw));setFamily(null);setLoadIndex(0);setCalculated(null);setFe(null);setSearch(null);
+            setProject(loaded);setFamily(null);setLoadIndex(0);setCalculated(null);setFe(null);setSearch(null);
           }
           setMessage('');setMenu(false);
-        }catch(error){setMessage(error instanceof Error?error.message:'Falha na leitura.');}
+        }catch(error){
+          if(revision===importRevision.current)setMessage(error instanceof Error?error.message:'Falha na leitura.');
+        }
       }}/>
     </div>
   </header><main>
@@ -288,7 +286,7 @@ function App() {
             <p className="muted">Reações Rₓ = {fmt(mesh.rx/1000)} kN, Rᶻ = {fmt(mesh.rz/1000)} kN, Mʸ = {fmt(mesh.moment/1e6)} kN·m. {mesh.supports} nós fixos (uₓ = uᶻ = 0) e {mesh.loaded} nós carregados em z.</p>
             <p className="muted">Pico bruto no elemento {mesh.peakElement}, coordenadas aproximadas x/z = {mesh.centroid.map(x=>fmt(x,1)).join(' / ')} mm. Picos junto a forças pontuais e apoios podem divergir com o refinamento.</p>
             <details><summary>Log dos executáveis</summary><pre>{mesh.log}</pre></details>
-            <button onClick={()=>exportJson('lchs-mef.json',currentFe)}>Exportar MEF e malhas</button>
+            <button onClick={()=>downloadFile('lchs-mef.json',new Blob([JSON.stringify(currentFe,null,2)+'\n'],{type:'application/json'}))}>Exportar MEF e malhas</button>
           </>}
         </>}
         {tab==='memorial'&&<>

@@ -44,8 +44,14 @@ export const example: Project = {
   loads:[{name:'ELU: 1,4 CP + 1,5 SC', factored:true, N:0, Vy:0, Vz:-102, Mt:0, My:0, Mz:0}],
 };
 
-const numericFields = ['height','width','thickness','count','pitch','gage','gap','offsetY','offsetZ','weldLeg','boltLength'] as const;
-export type NumericField = typeof numericFields[number];
+export const numericFieldLabels = {
+  height:'Altura da chapa [mm]',width:'Largura da chapa [mm]',thickness:'Espessura da chapa [mm]',
+  count:'Quantidade',pitch:'Passo vertical [mm]',gage:'Gabarito x [mm]',
+  gap:'Folga na face do pilar [mm]',offsetY:'Deslocamento transversal y [mm]',
+  offsetZ:'Deslocamento vertical z [mm]',weldLeg:'Perna do filete [mm]',boltLength:'Comprimento sob cabeça [mm]',
+} as const;
+export type NumericField = keyof typeof numericFieldLabels;
+const numericFields = Object.keys(numericFieldLabels) as NumericField[];
 
 const inRange = (x: unknown, min: number, max: number): x is number =>
   typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max;
@@ -89,24 +95,46 @@ export function beamRootIssue(radius: unknown, beam?: Profile): string|null {
   return null;
 }
 
-export function parseProject(raw: unknown): Project {
-  if (!object(raw) || raw.version !== 1 || raw.template !== 'LCHS' || raw.norm !== manual.norm ||
-    typeof raw.beam !== 'string' || typeof raw.column !== 'string' || typeof raw.washer !== 'boolean' ||
-    typeof raw.diameter !== 'string' || !Object.hasOwn(bolts, raw.diameter) ||
-    !numericFields.every(key => inRange(raw[key], -5000, 5000)) ||
-    !Array.isArray(raw.loads) || raw.loads.length < 1 || raw.loads.length > 100) {
-    throw new Error('Projeto incompatível. Confira versão, norma, unidades, perfil e valores finitos.');
+export function validateProjectLoads(loads: unknown) {
+  if (!Array.isArray(loads) || loads.length < 1 || loads.length > 100) {
+    throw new Error('Inclua de 1 a 100 combinações no projeto.');
   }
-  const rootIssue = beamRootIssue(raw.beamRoot,profiles.find(profile=>profile.name===raw.beam));
-  if (rootIssue) throw new Error(rootIssue);
-  for (const [index, load] of raw.loads.entries()) {
-    if (!object(load) || typeof load.name !== 'string' || !load.name.trim() ||
-      load.name.length > 120 || typeof load.factored !== 'boolean') {
-      throw new Error(`Combinação ${index + 1} incompatível. Confira a identificação e a indicação de majoração.`);
+  for (const [index, load] of loads.entries()) {
+    const number = index + 1;
+    if (!object(load)) throw new Error(`Os dados da combinação ${number} são inválidos.`);
+    if (typeof load.name !== 'string' || !load.name.trim()) {
+      throw new Error(`Preencha o campo Identificação da combinação ${number}.`);
+    }
+    if (load.name.length > 120) {
+      throw new Error(`Use até 120 caracteres no campo Identificação da combinação ${number}.`);
+    }
+    if (typeof load.factored !== 'boolean') {
+      throw new Error(`Indique se os esforços da combinação ${number} já foram majorados para ELU.`);
     }
     const issue = describeLoadInputIssues(load.name, loadInputIssues(load));
     if (issue) throw new Error(issue);
   }
+}
+
+export function parseProject(raw: unknown): Project {
+  if (!object(raw)) throw new Error('O arquivo deve conter um objeto de projeto.');
+  if (raw.version !== 1) throw new Error('Versão do arquivo de projeto incompatível.');
+  if (raw.template !== 'LCHS') throw new Error('O formato v1 exige uma ligação LCHS.');
+  if (raw.norm !== manual.norm) throw new Error(`O projeto LCHS deve usar ${manual.norm}.`);
+  if (typeof raw.beam !== 'string') throw new Error('Informe a identificação do perfil da viga.');
+  if (typeof raw.column !== 'string') throw new Error('Informe a identificação do perfil do pilar.');
+  if (typeof raw.washer !== 'boolean') throw new Error('Indique se a ligação usa arruelas.');
+  if (typeof raw.diameter !== 'string' || !Object.hasOwn(bolts,raw.diameter)) {
+    throw new Error('Selecione um diâmetro nominal de parafuso disponível.');
+  }
+  for (const field of numericFields) {
+    if (!inRange(raw[field],-5000,5000)) {
+      throw new Error(`Informe um número finito entre −5.000 e 5.000 no campo ${numericFieldLabels[field]}.`);
+    }
+  }
+  const rootIssue = beamRootIssue(raw.beamRoot,profiles.find(profile=>profile.name===raw.beam));
+  if (rootIssue) throw new Error(rootIssue);
+  validateProjectLoads(raw.loads);
   return raw as Project;
 }
 

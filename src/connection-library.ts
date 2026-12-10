@@ -1,4 +1,4 @@
-import {bolts, loadKeys, loadValueLimit, profiles} from './model.ts';
+import {bolts, profiles, validateProjectLoads} from './model.ts';
 import type {Bolt, Load} from './model.ts';
 import type {Component} from './geometry/assembly.ts';
 
@@ -99,12 +99,18 @@ export function parseFamilyProject(raw: unknown): FamilyProject {
   if (!knownProfile(raw.primary) || (def.secondary?!knownProfile(raw.secondary):raw.secondary!==null) ||
       (def.donor?!knownProfile(raw.donor):raw.donor!==null)) throw new Error('Perfil incompatível com as funções do template.');
   if (typeof raw.diameter!=='string'||!Object.hasOwn(bolts,raw.diameter)) throw new Error('Diâmetro não pertence ao catálogo.');
-  if (!isObject(raw.parameters)||!bounded(raw.loadOffset,5000)) throw new Error('Parâmetros ou referência de esforços inválidos.');
+  if (!bounded(raw.loadOffset,5000)) throw new Error('Informe uma distância de referência dos esforços entre −5.000 e 5.000 mm.');
+  if (!isObject(raw.parameters)) throw new Error('O projeto deve incluir os parâmetros do template.');
   const parameters = raw.parameters;
-  if (Object.keys(parameters).length!==Object.keys(def.parameters).length ||
-      !Object.keys(def.parameters).every(field => bounded(parameters[field],5000))) throw new Error('Parâmetros do template incompletos ou inválidos.');
-  if (!Array.isArray(raw.loads)||!raw.loads.length||raw.loads.length>100||raw.loads.some(load=>
-    !isObject(load)||typeof load.name!=='string'||!load.name.trim()||load.name.length>120||typeof load.factored!=='boolean'||
-    !loadKeys.every(key=>bounded(load[key],loadValueLimit)))) throw new Error('Combinação de esforços inválida.');
+  for (const field of Object.keys(def.parameters) as Field[]) {
+    if (!bounded(parameters[field],5000)) {
+      const {label,unit} = dimensions[field];
+      throw new Error(`Informe um número finito entre −5.000 e 5.000 no campo ${label}${unit?` [${unit}]`:''}.`);
+    }
+  }
+  if (Object.keys(parameters).some(field=>!Object.hasOwn(def.parameters,field))) {
+    throw new Error('O arquivo inclui parâmetros desconhecidos para este template.');
+  }
+  validateProjectLoads(raw.loads);
   return raw as FamilyProject;
 }

@@ -1,0 +1,16 @@
+{
+  "cenario": "salvamento-sem-identificacao",
+  "revisoes": {
+    "antes": "4b99e28776399b4223bfb933841cd7e7ab02d9c1",
+    "depois": "33eddf5b6b7431873120047fd4cc5bb9018e197f"
+  },
+  "viewport_css_px": {
+    "width": 1360,
+    "height": 900
+  },
+  "escala_de_pixels": 1,
+  "idioma": "pt-BR",
+  "fuso": "UTC",
+  "chromium": "156.0.8078.79",
+  "playwright": "1.62.0"
+}

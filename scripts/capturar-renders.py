@@ -45,6 +45,10 @@ def prepare(page, scenario):
         button(page, "Esforços").click()
         page.get_by_label("Vz [kN]", exact=True).fill("-1000001")
         page.get_by_label("My [kN·m]", exact=True).fill("")
+    elif scenario == "salvamento-sem-identificacao":
+        button(page, "Esforços").click()
+        page.get_by_label("Identificação").fill("")
+        button(page, "Salvar JSON").click()
     elif scenario in ("deslocamento-vertical", "raio-raiz"):
         page.locator(".part-select").get_by_role("button", name="Viga", exact=True).click()
         if scenario == "deslocamento-vertical":
@@ -71,7 +75,7 @@ def prepare(page, scenario):
 
 
 SCENARIOS = DEFAULT_SCENARIOS + (
-    "esforcos-invalidos", "deslocamento-vertical", "raio-raiz", "dominio-mef", "resumo-ligacao",
+    "esforcos-invalidos", "deslocamento-vertical", "raio-raiz", "dominio-mef", "resumo-ligacao", "salvamento-sem-identificacao",
 )
 
 

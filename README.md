@@ -23,6 +23,8 @@ Abra o endereço local mostrado pelo Vite. A vista tridimensional requer WebGL. 
 4. Em **MEF**, escolha uma combinação e execute as três malhas. Clique no tamanho da malha para vê-la. O JSON exportado inclui malhas, logs e resultados.
 5. Use **Salvar JSON** para o projeto ou **Memorial → Imprimir / salvar PDF** para a memória da revisão atual. Alterações invalidam análises anteriores. O projeto salva entradas, sem carregar resultados antigos como se fossem atuais.
 
+A abertura e o salvamento usam a mesma validação para arquivos LCHS (v1) e da biblioteca (v2), com limite de 250 kB. É possível reabrir rascunhos com incompatibilidades geométricas que respeitem o formato do arquivo. Se faltar a identificação de uma combinação ou houver um campo inválido, o editor indica o que corrigir antes de baixar. Uma importação rejeitada preserva o projeto em edição.
+
 ## Arquitetura
 
 O Connect-Struct começou como aplicativo independente. O portal [OpenStruct](https://github.com/ricardocorsini/openstruct-front) é um site editorial React/TypeScript/Vite e não tinha um aplicativo Connect-Struct para estender. O novo aplicativo adota a mesma base web, componentes de interface em português e organização por dados e domínio. Reutiliza o recorte W do catálogo do [Open Structural Analysis](https://github.com/ricardocorsini/open-structural-analysis). Não altera catálogo assinado, site, Launcher ou motor global de barras.
